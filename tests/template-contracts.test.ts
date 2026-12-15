@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractWithTemplate, scoreTemplate, type DocumentTemplate } from "../electron/extraction-templates";
 
+test("a guard rejection lets the next value pattern provide a value", () => {
+  const t = template();
+  t.fields[0].valuePatterns = [/Value: (.+)/, /Fallback: (.+)/g];
+  t.fields[0].guardPattern = /^placeholder$/g;
+  const field = extractWithTemplate(t, "Value: placeholder\nFallback: usable").fields[0];
+  assert.equal(field.value, "usable");
+  assert.equal(field.status, "Extracted");
+});
+
+
 test("long values do not end with half of an emoji", () => {
   const prefix = "x".repeat(199);
   const split = extractWithTemplate(template(), "Value: " + prefix + "😀").fields[0].value;
