@@ -2,6 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("distinguishes a DOB label from words that contain it", () => {
+  const memo = buildDocumentIntelligence("PDF", "Adobe created this memo.", emptyMetadata);
+  assert.equal(memo.analysis.sensitivity, "Standard");
+  const form = buildDocumentIntelligence("PDF", "DOB field", emptyMetadata);
+  assert.equal(form.analysis.sensitivity, "Restricted");
+});
+
+
 test("matches standalone national identifier terms instead of word endings", () => {
   const bulletin = buildDocumentIntelligence("PDF", "Operations bulletin.", emptyMetadata);
   assert.ok(!bulletin.analysis.signals.includes("National identifier language detected"));
