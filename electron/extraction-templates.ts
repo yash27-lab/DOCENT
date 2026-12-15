@@ -466,7 +466,7 @@ function extractFieldValue(rule: FieldRule, source: string) {
 export function extractWithTemplate(template: DocumentTemplate, source: string): StructuredExtraction {
   const fields: ExtractionField[] = template.fields.map((rule) => {
     const value = extractFieldValue(rule, source);
-    const labelDetected = rule.labelPatterns.some((pattern) => pattern.test(source));
+    const labelDetected = rule.labelPatterns.some((pattern) => matchPattern(pattern, source));
 
     if (value) {
       const validation: ExtractionFieldValidation = rule.validator
