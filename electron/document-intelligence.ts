@@ -174,10 +174,11 @@ const classificationProfiles = [
 ];
 
 export function buildDocumentIntelligence(
-  extension: string,
+  fileExtension: string,
   previewText: string,
   metadata: DocumentMetadata
 ): DocumentIntelligence {
+  const extension = fileExtension.trim().replace(/^\./, "").toUpperCase();
   if (!previewText || !ocrCapableExtensions.has(extension)) {
     return buildFallbackIntelligence(extension);
   }
