@@ -2,6 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractWithTemplate, scoreTemplate, type DocumentTemplate } from "../electron/extraction-templates";
 
+test("long values do not end with half of an emoji", () => {
+  const prefix = "x".repeat(199);
+  const split = extractWithTemplate(template(), "Value: " + prefix + "😀").fields[0].value;
+  assert.equal(split, prefix);
+  const exact = "x".repeat(198) + "😀";
+  assert.equal(extractWithTemplate(template(), "Value: " + exact).fields[0].value, exact);
+});
+
+
 test("guards inspect rejected text beyond the preview limit", () => {
   const t = template();
   t.fields[0].guardPattern = /do not use$/;
