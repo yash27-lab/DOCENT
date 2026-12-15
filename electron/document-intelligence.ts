@@ -179,7 +179,7 @@ export function buildDocumentIntelligence(
   metadata: DocumentMetadata
 ): DocumentIntelligence {
   const extension = fileExtension.trim().replace(/^\./, "").toUpperCase();
-  if (!previewText || !ocrCapableExtensions.has(extension)) {
+  if (!previewText.trim() || !ocrCapableExtensions.has(extension)) {
     return buildFallbackIntelligence(extension);
   }
 
