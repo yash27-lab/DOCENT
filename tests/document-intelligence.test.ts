@@ -2,6 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("distinguishes contact fields from unrelated word fragments", () => {
+  const memo = buildDocumentIntelligence("PDF", "Headphone inventory.", emptyMetadata);
+  assert.ok(!memo.analysis.signals.includes("Contact information fields detected"));
+  const form = buildDocumentIntelligence("PDF", "Email addresses", emptyMetadata);
+  assert.ok(form.analysis.signals.includes("Contact information fields detected"));
+});
+
+
 test("distinguishes a DOB label from words that contain it", () => {
   const memo = buildDocumentIntelligence("PDF", "Adobe created this memo.", emptyMetadata);
   assert.equal(memo.analysis.sensitivity, "Standard");
