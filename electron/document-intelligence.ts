@@ -82,7 +82,7 @@ function detectSensitivity(source: string, pii: PiiScan): DocumentAnalysis["sens
     return "Restricted";
   }
 
-  if (nationalIdentifierLanguage.test(source) || /patient|diagnosis|insurance|passport|date of birth|dob/i.test(source)) {
+  if (nationalIdentifierLanguage.test(source) || /patient|diagnosis|insurance|passport|date of birth|\bdob\b/i.test(source)) {
     return "Restricted";
   }
 
