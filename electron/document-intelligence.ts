@@ -139,7 +139,7 @@ function buildFallbackIntelligence(extension: string): DocumentIntelligence {
     },
     extraction: {
       template: null,
-      summary: "Structured extraction is available only for locally parsed PDFs.",
+      summary: "Structured extraction is unavailable for this file type.",
       fields: []
     },
     pii: createEmptyPiiScan()
