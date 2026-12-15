@@ -405,9 +405,16 @@ export const documentTemplates: DocumentTemplate[] = [
   invoiceTemplate
 ];
 
+function matchPattern(pattern: RegExp, source: string) {
+  const matcher = pattern.global || pattern.sticky
+    ? new RegExp(pattern.source, pattern.flags)
+    : pattern;
+  return matcher.exec(source);
+}
+
 function countMatches(source: string, patterns: RegExp[]) {
   return patterns.reduce(
-    (total, pattern) => total + (new RegExp(pattern.source, pattern.flags).test(source) ? 1 : 0),
+    (total, pattern) => total + (matchPattern(pattern, source) ? 1 : 0),
     0
   );
 }
