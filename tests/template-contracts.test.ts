@@ -2,6 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractWithTemplate, scoreTemplate, type DocumentTemplate } from "../electron/extraction-templates";
 
+test("sticky value patterns start at the beginning for each extraction", () => {
+  const t = template();
+  const pattern = /Value: ([a-z]+)/y;
+  t.fields[0].valuePatterns = [pattern];
+  assert.equal(extractWithTemplate(t, "Value: fixture").fields[0].value, "fixture");
+  assert.equal(extractWithTemplate(t, "Value: fixture").fields[0].value, "fixture");
+  assert.equal(pattern.lastIndex, 0);
+  assert.equal(extractWithTemplate(t, "prefix Value: fixture").fields[0].value, "");
+});
+
+
 test("global value patterns return the first capture without moving the cursor", () => {
   const t = template();
   const pattern = /Value: ([a-z]+)/gi;
