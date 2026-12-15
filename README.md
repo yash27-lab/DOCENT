@@ -103,6 +103,10 @@ npm start
 npm test
 ```
 
+The unit tests use synthetic text and run without launching Electron or
+contacting OCR services. When DOCENT cannot recover usable text from a PDF, it
+reports the sensitivity as unknown.
+
 ## OCR note
 
 OCR recognition runs locally. On first OCR use, the Tesseract English language data may be downloaded once and then cached in the app-data directory for reuse. Weak-text PDFs are currently OCR'd with a hard cap of three pages, and image OCR applies local scan cleanup before recognition. Document contents are not uploaded for OCR processing.

@@ -2,6 +2,72 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("distinguishes contact fields from unrelated word fragments", () => {
+  const memo = buildDocumentIntelligence("PDF", "Headphone inventory.", emptyMetadata);
+  assert.ok(!memo.analysis.signals.includes("Contact information fields detected"));
+  const form = buildDocumentIntelligence("PDF", "Email addresses", emptyMetadata);
+  assert.ok(form.analysis.signals.includes("Contact information fields detected"));
+});
+
+
+test("distinguishes a DOB label from words that contain it", () => {
+  const memo = buildDocumentIntelligence("PDF", "Adobe created this memo.", emptyMetadata);
+  assert.equal(memo.analysis.sensitivity, "Standard");
+  const form = buildDocumentIntelligence("PDF", "DOB field", emptyMetadata);
+  assert.equal(form.analysis.sensitivity, "Restricted");
+});
+
+
+test("matches standalone national identifier terms instead of word endings", () => {
+  const bulletin = buildDocumentIntelligence("PDF", "Operations bulletin.", emptyMetadata);
+  assert.ok(!bulletin.analysis.signals.includes("National identifier language detected"));
+  const form = buildDocumentIntelligence("PDF", "TIN field", emptyMetadata);
+  assert.ok(form.analysis.signals.includes("National identifier language detected"));
+  assert.equal(form.analysis.sensitivity, "Restricted");
+});
+
+
+test("reports unsupported extraction without a PDF-only message", () => {
+  const result = buildDocumentIntelligence(".TXT", "Synthetic planning memo.", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "Unparsed file");
+  assert.equal(result.extraction.summary, "Structured extraction is unavailable for this file type.");
+});
+
+
+test("keeps sensitivity unknown when PDF text is unavailable", () => {
+  const result = buildDocumentIntelligence("PDF", "", emptyMetadata);
+  assert.equal(result.analysis.sensitivity, "Unknown");
+  assert.deepEqual(result.analysis.signals, []);
+});
+
+
+test("uses the scanned fallback for whitespace-only image OCR", () => {
+  const result = buildDocumentIntelligence("PNG", " \r\n\t ", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "Unclassified scanned document");
+  assert.equal(result.pii.totalMatches, 0);
+});
+
+
+test("falls back for whitespace-only PDF text even with a descriptive title", () => {
+  const metadata = { ...emptyMetadata, title: "Invoice Number" };
+  const result = buildDocumentIntelligence("PDF", " \r\n\t ", metadata);
+  assert.equal(result.analysis.documentClass, "Unclassified PDF");
+  assert.equal(result.extraction.template, null);
+});
+
+
+test("recognizes dotted image extensions with surrounding whitespace", () => {
+  const result = buildDocumentIntelligence(" .JpEg ", "Quarterly planning memo.", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "General document");
+});
+
+
+test("accepts lowercase PDF extensions", () => {
+  const result = buildDocumentIntelligence("pdf", "Quarterly planning memo.", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "General PDF");
+});
+
+
 const emptyMetadata = {
   title: "",
   author: "",

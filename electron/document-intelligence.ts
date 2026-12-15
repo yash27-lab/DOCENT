@@ -32,6 +32,7 @@ export type DocumentIntelligence = {
 };
 
 const ocrCapableExtensions = new Set(["PDF", "PNG", "JPG", "JPEG", "TIF", "TIFF"]);
+const nationalIdentifierLanguage = /\b(?:social security|ssn|taxpayer identification|tin)\b/i;
 
 function countKeywordMatches(source: string, patterns: RegExp[]) {
   return patterns.reduce((total, pattern) => total + (pattern.test(source) ? 1 : 0), 0);
@@ -40,7 +41,7 @@ function countKeywordMatches(source: string, patterns: RegExp[]) {
 function detectSignals(source: string) {
   const signals: string[] = [];
 
-  if (/social security|ssn|taxpayer identification|tin\b/i.test(source)) {
+  if (nationalIdentifierLanguage.test(source)) {
     signals.push("National identifier language detected");
   }
 
@@ -60,7 +61,7 @@ function detectSignals(source: string) {
     signals.push("Signature fields detected");
   }
 
-  if (/address|phone|email|contact/i.test(source)) {
+  if (/\b(?:address(?:es)?|phones?|emails?|contacts?)\b/i.test(source)) {
     signals.push("Contact information fields detected");
   }
 
@@ -81,7 +82,7 @@ function detectSensitivity(source: string, pii: PiiScan): DocumentAnalysis["sens
     return "Restricted";
   }
 
-  if (/social security|ssn|taxpayer identification|patient|diagnosis|insurance|passport|date of birth|dob/i.test(source)) {
+  if (nationalIdentifierLanguage.test(source) || /patient|diagnosis|insurance|passport|date of birth|\bdob\b/i.test(source)) {
     return "Restricted";
   }
 
@@ -97,7 +98,7 @@ function buildFallbackIntelligence(extension: string): DocumentIntelligence {
     return {
       analysis: {
         documentClass: "Unclassified PDF",
-        sensitivity: "Standard",
+        sensitivity: "Unknown",
         confidence: 24,
         summary: "PDF parsed locally, but there was not enough extracted text to classify it with confidence.",
         signals: []
@@ -139,7 +140,7 @@ function buildFallbackIntelligence(extension: string): DocumentIntelligence {
     },
     extraction: {
       template: null,
-      summary: "Structured extraction is available only for locally parsed PDFs.",
+      summary: "Structured extraction is unavailable for this file type.",
       fields: []
     },
     pii: createEmptyPiiScan()
@@ -174,11 +175,12 @@ const classificationProfiles = [
 ];
 
 export function buildDocumentIntelligence(
-  extension: string,
+  fileExtension: string,
   previewText: string,
   metadata: DocumentMetadata
 ): DocumentIntelligence {
-  if (!previewText || !ocrCapableExtensions.has(extension)) {
+  const extension = fileExtension.trim().replace(/^\./, "").toUpperCase();
+  if (!previewText.trim() || !ocrCapableExtensions.has(extension)) {
     return buildFallbackIntelligence(extension);
   }
 

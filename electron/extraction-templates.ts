@@ -405,9 +405,16 @@ export const documentTemplates: DocumentTemplate[] = [
   invoiceTemplate
 ];
 
+function matchPattern(pattern: RegExp, source: string) {
+  const matcher = pattern.global || pattern.sticky
+    ? new RegExp(pattern.source, pattern.flags)
+    : pattern;
+  return matcher.exec(source);
+}
+
 function countMatches(source: string, patterns: RegExp[]) {
   return patterns.reduce(
-    (total, pattern) => total + (new RegExp(pattern.source, pattern.flags).test(source) ? 1 : 0),
+    (total, pattern) => total + (matchPattern(pattern, source) ? 1 : 0),
     0
   );
 }
@@ -439,18 +446,18 @@ export function detectTemplate(source: string): TemplateMatch | null {
 
 function extractFieldValue(rule: FieldRule, source: string) {
   for (const pattern of rule.valuePatterns) {
-    const match = source.match(pattern);
-    const value = match?.[1]?.replace(/\s+/g, " ").trim().slice(0, maxFieldValueLength) ?? "";
+    const match = matchPattern(pattern, source);
+    const value = match?.[1]?.replace(/\s+/g, " ").trim() ?? "";
 
     if (!value) {
       continue;
     }
 
-    if (rule.guardPattern?.test(value)) {
+    if (rule.guardPattern && matchPattern(rule.guardPattern, value)) {
       continue;
     }
 
-    return value;
+    return value.slice(0, maxFieldValueLength).replace(/[\uD800-\uDBFF]$/, "");
   }
 
   return "";
@@ -459,7 +466,7 @@ function extractFieldValue(rule: FieldRule, source: string) {
 export function extractWithTemplate(template: DocumentTemplate, source: string): StructuredExtraction {
   const fields: ExtractionField[] = template.fields.map((rule) => {
     const value = extractFieldValue(rule, source);
-    const labelDetected = rule.labelPatterns.some((pattern) => pattern.test(source));
+    const labelDetected = rule.labelPatterns.some((pattern) => matchPattern(pattern, source));
 
     if (value) {
       const validation: ExtractionFieldValidation = rule.validator
