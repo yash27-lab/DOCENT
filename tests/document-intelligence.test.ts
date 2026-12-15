@@ -2,6 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("matches standalone national identifier terms instead of word endings", () => {
+  const bulletin = buildDocumentIntelligence("PDF", "Operations bulletin.", emptyMetadata);
+  assert.ok(!bulletin.analysis.signals.includes("National identifier language detected"));
+  const form = buildDocumentIntelligence("PDF", "TIN field", emptyMetadata);
+  assert.ok(form.analysis.signals.includes("National identifier language detected"));
+  assert.equal(form.analysis.sensitivity, "Restricted");
+});
+
+
 test("reports unsupported extraction without a PDF-only message", () => {
   const result = buildDocumentIntelligence(".TXT", "Synthetic planning memo.", emptyMetadata);
   assert.equal(result.analysis.documentClass, "Unparsed file");
