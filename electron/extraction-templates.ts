@@ -457,7 +457,7 @@ function extractFieldValue(rule: FieldRule, source: string) {
       continue;
     }
 
-    return value.slice(0, maxFieldValueLength);
+    return value.slice(0, maxFieldValueLength).replace(/[\uD800-\uDBFF]$/, "");
   }
 
   return "";
