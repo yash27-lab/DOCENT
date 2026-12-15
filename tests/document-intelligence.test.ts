@@ -2,6 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("accepts lowercase PDF extensions", () => {
+  const result = buildDocumentIntelligence("pdf", "Quarterly planning memo.", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "General PDF");
+});
+
+
 const emptyMetadata = {
   title: "",
   author: "",
