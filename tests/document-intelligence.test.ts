@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("uses the scanned fallback for whitespace-only image OCR", () => {
+  const result = buildDocumentIntelligence("PNG", " \r\n\t ", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "Unclassified scanned document");
+  assert.equal(result.pii.totalMatches, 0);
+});
+
+
 test("falls back for whitespace-only PDF text even with a descriptive title", () => {
   const metadata = { ...emptyMetadata, title: "Invoice Number" };
   const result = buildDocumentIntelligence("PDF", " \r\n\t ", metadata);
