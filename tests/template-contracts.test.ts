@@ -2,6 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractWithTemplate, scoreTemplate, type DocumentTemplate } from "../electron/extraction-templates";
 
+test("global label patterns stay repeatable and preserve caller state", () => {
+  const t = template();
+  const pattern = /Value:/g;
+  pattern.lastIndex = 20;
+  t.fields[0].labelPatterns = [pattern];
+  for (let run = 0; run < 2; run += 1) {
+    assert.equal(extractWithTemplate(t, "Value:").fields[0].status, "Detected label");
+  }
+  assert.equal(pattern.lastIndex, 20);
+});
+
+
 test("sticky value patterns start at the beginning for each extraction", () => {
   const t = template();
   const pattern = /Value: ([a-z]+)/y;
