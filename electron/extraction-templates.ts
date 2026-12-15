@@ -446,7 +446,7 @@ export function detectTemplate(source: string): TemplateMatch | null {
 
 function extractFieldValue(rule: FieldRule, source: string) {
   for (const pattern of rule.valuePatterns) {
-    const match = source.match(pattern);
+    const match = matchPattern(pattern, source);
     const value = match?.[1]?.replace(/\s+/g, " ").trim().slice(0, maxFieldValueLength) ?? "";
 
     if (!value) {
