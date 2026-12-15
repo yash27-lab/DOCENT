@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractWithTemplate, scoreTemplate, type DocumentTemplate } from "../electron/extraction-templates";
 
+test("guards inspect rejected text beyond the preview limit", () => {
+  const t = template();
+  t.fields[0].guardPattern = /do not use$/;
+  const source = "Value: " + "x".repeat(210) + " do not use";
+  const field = extractWithTemplate(t, source).fields[0];
+  assert.equal(field.value, "");
+  assert.equal(field.status, "Detected label");
+});
+
+
 test("global guards reject the same placeholder on each extraction", () => {
   const t = template();
   const pattern = /placeholder/g;
