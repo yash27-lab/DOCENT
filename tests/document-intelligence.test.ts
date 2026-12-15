@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("keeps sensitivity unknown when PDF text is unavailable", () => {
+  const result = buildDocumentIntelligence("PDF", "", emptyMetadata);
+  assert.equal(result.analysis.sensitivity, "Unknown");
+  assert.deepEqual(result.analysis.signals, []);
+});
+
+
 test("uses the scanned fallback for whitespace-only image OCR", () => {
   const result = buildDocumentIntelligence("PNG", " \r\n\t ", emptyMetadata);
   assert.equal(result.analysis.documentClass, "Unclassified scanned document");
