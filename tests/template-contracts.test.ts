@@ -2,6 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractWithTemplate, scoreTemplate, type DocumentTemplate } from "../electron/extraction-templates";
 
+test("global value patterns return the first capture without moving the cursor", () => {
+  const t = template();
+  const pattern = /Value: ([a-z]+)/gi;
+  pattern.lastIndex = 50;
+  t.fields[0].valuePatterns = [pattern];
+  const source = "VALUE: first\nValue: second";
+  assert.equal(extractWithTemplate(t, source).fields[0].value, "first");
+  assert.equal(extractWithTemplate(t, source).fields[0].value, "first");
+  assert.equal(pattern.lastIndex, 50);
+});
+
+
 test("fields without validators never claim validation", () => {
   const field = extractWithTemplate(template(), "Value: unverified").fields[0];
   assert.equal(field.validation, "Not checked"); assert.equal(field.status, "Extracted");
