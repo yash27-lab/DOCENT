@@ -32,6 +32,7 @@ export type DocumentIntelligence = {
 };
 
 const ocrCapableExtensions = new Set(["PDF", "PNG", "JPG", "JPEG", "TIF", "TIFF"]);
+const nationalIdentifierLanguage = /\b(?:social security|ssn|taxpayer identification|tin)\b/i;
 
 function countKeywordMatches(source: string, patterns: RegExp[]) {
   return patterns.reduce((total, pattern) => total + (pattern.test(source) ? 1 : 0), 0);
@@ -40,7 +41,7 @@ function countKeywordMatches(source: string, patterns: RegExp[]) {
 function detectSignals(source: string) {
   const signals: string[] = [];
 
-  if (/social security|ssn|taxpayer identification|tin\b/i.test(source)) {
+  if (nationalIdentifierLanguage.test(source)) {
     signals.push("National identifier language detected");
   }
 
@@ -81,7 +82,7 @@ function detectSensitivity(source: string, pii: PiiScan): DocumentAnalysis["sens
     return "Restricted";
   }
 
-  if (/social security|ssn|taxpayer identification|patient|diagnosis|insurance|passport|date of birth|dob/i.test(source)) {
+  if (nationalIdentifierLanguage.test(source) || /patient|diagnosis|insurance|passport|date of birth|dob/i.test(source)) {
     return "Restricted";
   }
 
