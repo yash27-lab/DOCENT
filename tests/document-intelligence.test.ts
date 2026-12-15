@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDocumentIntelligence } from "../electron/document-intelligence";
 
+test("reports unsupported extraction without a PDF-only message", () => {
+  const result = buildDocumentIntelligence(".TXT", "Synthetic planning memo.", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "Unparsed file");
+  assert.equal(result.extraction.summary, "Structured extraction is unavailable for this file type.");
+});
+
+
 test("keeps sensitivity unknown when PDF text is unavailable", () => {
   const result = buildDocumentIntelligence("PDF", "", emptyMetadata);
   assert.equal(result.analysis.sensitivity, "Unknown");
