@@ -453,7 +453,7 @@ function extractFieldValue(rule: FieldRule, source: string) {
       continue;
     }
 
-    if (rule.guardPattern?.test(value)) {
+    if (rule.guardPattern && matchPattern(rule.guardPattern, value)) {
       continue;
     }
 
