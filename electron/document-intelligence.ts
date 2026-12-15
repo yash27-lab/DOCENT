@@ -97,7 +97,7 @@ function buildFallbackIntelligence(extension: string): DocumentIntelligence {
     return {
       analysis: {
         documentClass: "Unclassified PDF",
-        sensitivity: "Standard",
+        sensitivity: "Unknown",
         confidence: 24,
         summary: "PDF parsed locally, but there was not enough extracted text to classify it with confidence.",
         signals: []
