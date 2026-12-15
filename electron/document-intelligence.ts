@@ -61,7 +61,7 @@ function detectSignals(source: string) {
     signals.push("Signature fields detected");
   }
 
-  if (/address|phone|email|contact/i.test(source)) {
+  if (/\b(?:address(?:es)?|phones?|emails?|contacts?)\b/i.test(source)) {
     signals.push("Contact information fields detected");
   }
 
