@@ -2,6 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractWithTemplate, scoreTemplate, type DocumentTemplate } from "../electron/extraction-templates";
 
+test("global guards reject the same placeholder on each extraction", () => {
+  const t = template();
+  const pattern = /placeholder/g;
+  pattern.lastIndex = 30;
+  t.fields[0].guardPattern = pattern;
+  for (let run = 0; run < 2; run += 1) {
+    assert.equal(extractWithTemplate(t, "Value: placeholder").fields[0].status, "Detected label");
+  }
+  assert.equal(pattern.lastIndex, 30);
+});
+
+
 test("global label patterns stay repeatable and preserve caller state", () => {
   const t = template();
   const pattern = /Value:/g;
