@@ -141,9 +141,12 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .queue-panel { padding: 14px; }
 .queue-panel-active { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 .queue-heading { margin-bottom: 12px; }
+.queue-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.review-jump { display: none; }
+#detail-title { scroll-margin-top: 12px; }
 .queue-heading h3, .detail-header h3, .detail-empty h3 { font-size: 1.1rem; }
 .queue-heading p, .detail-header p { font-size: 0.81rem; margin-top: 3px; }
-.panel-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 0.42fr); align-items: end; gap: 8px; }
+.panel-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 0.46fr); align-items: end; gap: 8px; }
 .search-shell, .sort-shell, .review-field, .review-notes { display: grid; gap: 5px; min-width: 0; }
 .search-label, .review-field span, .review-notes span { color: var(--muted); font-size: 0.77rem; font-weight: 600; }
 .search-input, .sort-select, .review-field select, .review-notes textarea {
@@ -261,7 +264,8 @@ dd { margin: 4px 0 0; font-weight: 600; }
 
 @media (max-width: 720px) {
   .workbench { grid-template-columns: 1fr; }
-  .queue-list { max-height: 36vh; }
+  .queue-list { max-height: 28vh; }
+  .review-jump { display: inline-block; }
   .workspace-header { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
   .queue-summary { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
 }

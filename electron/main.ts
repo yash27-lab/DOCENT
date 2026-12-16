@@ -456,7 +456,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     previewPages: 0,
     extractedCharacters: 0,
     status: "Metadata only",
-    note: "Local parsing is currently implemented for PDF, PNG, and JPEG files.",
+    note: "DOCENT shows file details only for this file type.",
     ocr: createDefaultOcrResult(),
     metadata: {
       title: "",

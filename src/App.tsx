@@ -388,8 +388,12 @@ export default function App() {
                 <h3 id="queue-title">Files</h3>
                 <p>{isDropTargetActive ? "Drop to inspect" : `${filteredQueue.length} of ${queue.length} shown`}</p>
               </div>
-              <button className="utility-button utility-button-danger" disabled={queue.length === 0 || !canInspect || confirmClear}
-                onClick={() => setConfirmClear(true)} type="button">Clear queue</button>
+              <div className="queue-actions">
+                {selectedDocument && <button className="utility-button review-jump" type="button"
+                  onClick={() => document.getElementById("detail-title")?.focus()}>Go to review</button>}
+                <button className="utility-button utility-button-danger" disabled={queue.length === 0 || !canInspect || confirmClear}
+                  onClick={() => setConfirmClear(true)} type="button">Clear queue</button>
+              </div>
             </header>
             {confirmClear && (
               <div className="clear-prompt">

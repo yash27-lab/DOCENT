@@ -139,7 +139,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
     <article className="panel detail-panel" aria-labelledby="detail-title">
       <header className="detail-header">
         <div>
-          <h3 id="detail-title">{document.name}</h3>
+          <h3 id="detail-title" tabIndex={-1}>{document.name}</h3>
           <p>{document.status} · {document.analysis.sensitivity} sensitivity</p>
         </div>
         <div className="detail-actions">
