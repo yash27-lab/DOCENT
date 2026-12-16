@@ -3,12 +3,12 @@ import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
   InspectionReport,
-  ReviewRecord,
   ReviewStatus,
   WorkspaceDocument,
   WorkspaceState
 } from "../shared/contracts";
 import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
+import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
 import {
   analystNotes,
   betterProductMoves,
@@ -26,22 +26,6 @@ type ReviewFilter = "All" | ReviewStatus;
 type QueueSortOrder = "added" | "name" | "size" | "pages";
 
 const reviewFilterOptions: ReviewFilter[] = ["All", "Pending", "Needs review", "Approved", "Rejected"];
-
-function createDefaultReviewRecord(): ReviewRecord {
-  return {
-    status: "Pending",
-    notes: "",
-    reviewedAt: null
-  };
-}
-
-function toQueueItem(document: PickedDocument, existingReview?: ReviewRecord): QueueItem {
-  return {
-    ...document,
-    id: document.path,
-    review: existingReview ?? createDefaultReviewRecord()
-  };
-}
 
 function formatBytes(value: number) {
   if (value < 1024) {
@@ -185,15 +169,6 @@ function buildQueueCsv(queue: QueueItem[], duplicateFingerprintCounts: Map<strin
   ]);
 
   return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;
-}
-
-function mergeInspectedDocuments(currentQueue: QueueItem[], documents: PickedDocument[]) {
-  const reviewByPath = new Map(currentQueue.map((item) => [item.path, item.review]));
-  const incomingPaths = new Set(documents.map((document) => document.path));
-  const staged = documents.map((document) => toQueueItem(document, reviewByPath.get(document.path)));
-  const retained = currentQueue.filter((item) => !incomingPaths.has(item.path));
-
-  return [...staged, ...retained];
 }
 
 function summarizeQueueMerge(currentQueue: QueueItem[], documents: PickedDocument[]) {
@@ -451,13 +426,7 @@ export default function App() {
         queueRef.current.map((item) => item.path),
         window.docent.inspectDocuments
       );
-      const byPath = new Map(inspected.map((document) => [document.path, document]));
-      setQueue((current) =>
-        current.map((item) => {
-          const updated = byPath.get(item.path);
-          return updated ? toQueueItem(updated, item.review) : item;
-        })
-      );
+      setQueue((current) => applyReinspection(current, inspected));
       setStatusMessage(`Inspected ${inspected.length} files again.`);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to re-run local inspection."));
