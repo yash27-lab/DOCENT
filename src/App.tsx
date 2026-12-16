@@ -3,18 +3,17 @@ import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
   ReviewStatus,
-  WorkspaceDocument,
-  WorkspaceState
+  WorkspaceDocument
 } from "../shared/contracts";
 import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
 import { reviewFilterOptions, visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
 import { buildInspectionReport, buildQueueCsv } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
+import { useWorkspace } from "./workspace/useWorkspace";
 import {
   analystNotes,
   betterProductMoves,
-  initialQueue,
   marketGaps,
   marketStrengths,
   pipelineBlueprint,
@@ -102,15 +101,6 @@ function dragPayloadHasFiles(event: DragEvent<HTMLElement>) {
   return Array.from(event.dataTransfer.types).includes("Files");
 }
 
-function buildWorkspaceState(queue: QueueItem[], filterValue: string): WorkspaceState {
-  return {
-    version: 1,
-    filterValue,
-    documents: queue,
-    savedAt: new Date().toISOString()
-  };
-}
-
 function formatInspectionProgress(progress: InspectionProgress | null) {
   if (!progress) {
     return "";
@@ -125,16 +115,14 @@ function formatInspectionProgress(progress: InspectionProgress | null) {
 
 export default function App() {
   const [activeView, setActiveView] = useState<View>("operations");
-  const [queue, setQueue] = useState<QueueItem[]>(initialQueue.map((item) => item as QueueItem));
+  const { queue, setQueue, filterValue, setFilterValue, ready: workspaceReady, issue: workspaceIssue, retry } = useWorkspace(window.docent);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
   const [meta, setMeta] = useState<string>("Secure desktop shell");
   const [isRunning, setIsRunning] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [filterValue, setFilterValue] = useState("");
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("All");
   const [sortOrder, setSortOrder] = useState<QueueSortOrder>("added");
   const [statusMessage, setStatusMessage] = useState("");
-  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [inspectionProgress, setInspectionProgress] = useState<InspectionProgress | null>(null);
   const [isDropTargetActive, setIsDropTargetActive] = useState(false);
   const dragDepthRef = useRef(0);
@@ -159,6 +147,8 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
+    if (!window.docent) return;
+
     void window.docent.getMetadata().then((result) => {
       if (cancelled) {
         return;
@@ -169,30 +159,14 @@ export default function App() {
       );
     });
 
-    void window.docent.loadWorkspace().then((workspace) => {
-      if (cancelled) {
-        return;
-      }
-
-      if (workspace?.documents.length) {
-        setQueue(workspace.documents);
-        setFilterValue(workspace.filterValue);
-        setStatusMessage(`Restored ${workspace.documents.length} document(s) from the local workspace.`);
-      }
-
-      setWorkspaceReady(true);
-    }).catch(() => {
-      if (!cancelled) {
-        setStatusMessage("Could not open the saved workspace. Its contents have not been changed.");
-      }
-    });
-
     return () => {
       cancelled = true;
     };
   }, []);
 
   useEffect(() => {
+    if (!window.docent) return;
+
     const unsubscribe = window.docent.onInspectionProgress((progress) => {
       setInspectionProgress(progress);
 
@@ -218,26 +192,11 @@ export default function App() {
   }, [filteredQueue]);
 
   useEffect(() => {
-    if (!workspaceReady) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      void window.docent.saveWorkspace(buildWorkspaceState(queue, filterValue)).then((saved) => {
-        if (!saved) setStatusMessage("Could not save the workspace.");
-      }).catch(() => setStatusMessage("Could not save the workspace."));
-    }, 250);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [queue, filterValue, workspaceReady]);
-
-  useEffect(() => {
     queueRef.current = queue;
   }, [queue]);
 
   async function handlePickDocuments() {
+    if (!workspaceReady || isRunning) return;
     setIsRunning(true);
     setStatusMessage("");
     setInspectionProgress(null);
@@ -264,7 +223,7 @@ export default function App() {
   }
 
   async function handleReinspect() {
-    if (queue.length === 0) {
+    if (!workspaceReady || isRunning || queue.length === 0) {
       return;
     }
 
@@ -473,6 +432,7 @@ export default function App() {
     event.preventDefault();
     dragDepthRef.current = 0;
     setIsDropTargetActive(false);
+    if (!workspaceReady || isRunning) return;
     setIsRunning(true);
     setStatusMessage("");
     setInspectionProgress(null);
@@ -559,10 +519,10 @@ export default function App() {
         </div>
 
         <div className="sidebar-actions">
-          <button className="primary-button" onClick={handlePickDocuments} type="button">
+          <button className="primary-button" disabled={!workspaceReady || isRunning} onClick={handlePickDocuments} type="button">
             Select Documents
           </button>
-          <button className="secondary-button" onClick={handleReinspect} type="button">
+          <button className="secondary-button" disabled={!workspaceReady || isRunning || queue.length === 0} onClick={handleReinspect} type="button">
             Re-run Local Inspection
           </button>
         </div>
@@ -587,7 +547,7 @@ export default function App() {
               other identifiers without any text leaving the device.
             </p>
             <div className="hero-actions">
-              <button className="link-button" onClick={handlePickDocuments} type="button">
+              <button className="link-button" disabled={!workspaceReady || isRunning} onClick={handlePickDocuments} type="button">
                 Pick real PDFs
               </button>
               <button className="link-button" onClick={() => setActiveView("security")} type="button">
@@ -735,7 +695,12 @@ export default function App() {
                 </div>
               ) : null}
 
-              {statusMessage ? <p className="inline-note">{statusMessage}</p> : null}
+              {workspaceIssue && (
+                <div className="inline-note" role="alert">
+                  {workspaceIssue} <button className="utility-button" onClick={retry} type="button">Retry</button>
+                </div>
+              )}
+              {statusMessage ? <p className="inline-note" role="status">{statusMessage}</p> : null}
 
               <div className="table" onKeyDown={handleQueueKeyDown}>
                 <div className="table-head">
