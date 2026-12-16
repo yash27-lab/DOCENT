@@ -5,7 +5,8 @@ import type {
   ReviewStatus,
   WorkspaceDocument
 } from "../shared/contracts";
-import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
+import { extractDroppedPaths } from "./workspace/intake";
+import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
 import { visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
@@ -71,12 +72,11 @@ export default function App() {
   const { queue, setQueue, filterValue, setFilterValue, ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry } = useWorkspace(window.docent);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [isRunning, setIsRunning] = useState(false);
+  const { busy: isRunning, progress: inspectionProgress, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("All");
   const [sortOrder, setSortOrder] = useState<QueueSortOrder>("added");
   const [statusMessage, setStatusMessage] = useState("");
-  const [inspectionProgress, setInspectionProgress] = useState<InspectionProgress | null>(null);
   const [isDropTargetActive, setIsDropTargetActive] = useState(false);
   const dragDepthRef = useRef(0);
   const queueRef = useRef(queue);
@@ -98,46 +98,17 @@ export default function App() {
   }, [queue]);
 
   useEffect(() => {
-    if (!window.docent) return;
-
-    const unsubscribe = window.docent.onInspectionProgress((progress) => {
-      setInspectionProgress(progress);
-
-      if (progress.stage === "Completed") {
-        setStatusMessage(progress.detail);
-      }
-    });
-
-    return () => {
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (filteredQueue.length === 0) {
-      setSelectedDocumentId(null);
-      return;
-    }
-
-    setSelectedDocumentId((current) =>
-      current && filteredQueue.some((item) => item.id === current) ? current : filteredQueue[0].id
-    );
-  }, [filteredQueue]);
-
-  useEffect(() => {
     queueRef.current = queue;
   }, [queue]);
 
   async function handlePickDocuments() {
-    if (!workspaceReady || isRunning) return;
-    setIsRunning(true);
+    if (!canInspect) return;
     setStatusMessage("");
-    setInspectionProgress(null);
 
     try {
-      const picked = await window.docent.pickDocuments();
+      const picked = await pick();
 
-      if (picked.length === 0) {
+      if (!picked?.length) {
         return;
       }
 
@@ -149,31 +120,23 @@ export default function App() {
       setStatusMessage(formatQueueMergeMessage(mergeSummary.added, mergeSummary.updated, "the file picker"));
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the selected documents."));
-    } finally {
-      setIsRunning(false);
     }
   }
 
   async function handleReinspect() {
-    if (!workspaceReady || isRunning || queue.length === 0) {
+    if (!canInspect || queue.length === 0) {
       return;
     }
 
-    setIsRunning(true);
     setStatusMessage("");
-    setInspectionProgress(null);
 
     try {
-      const inspected = await inspectInBatches(
-        queueRef.current.map((item) => item.path),
-        window.docent.inspectDocuments
-      );
+      const inspected = await inspect(queueRef.current.map((item) => item.path));
+      if (!inspected) return;
       setQueue((current) => applyReinspection(current, inspected));
       setStatusMessage(`Inspected ${inspected.length} files again.`);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to re-run local inspection."));
-    } finally {
-      setIsRunning(false);
     }
   }
 
@@ -341,10 +304,8 @@ export default function App() {
     event.preventDefault();
     dragDepthRef.current = 0;
     setIsDropTargetActive(false);
-    if (!workspaceReady || isRunning) return;
-    setIsRunning(true);
+    if (!canInspect) return;
     setStatusMessage("");
-    setInspectionProgress(null);
 
     try {
       const droppedPaths = extractDroppedPaths(event.dataTransfer.files, window.docent.getPathForFile);
@@ -354,7 +315,8 @@ export default function App() {
         return;
       }
 
-      const inspected = await inspectInBatches(droppedPaths, window.docent.inspectDocuments);
+      const inspected = await inspect(droppedPaths);
+      if (!inspected) return;
 
       if (inspected.length === 0) {
         setStatusMessage("No supported documents were found in the dropped selection.");
@@ -369,12 +331,10 @@ export default function App() {
       setStatusMessage(formatQueueMergeMessage(mergeSummary.added, mergeSummary.updated, "drag and drop"));
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the dropped documents."));
-    } finally {
-      setIsRunning(false);
     }
   }
 
-  const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? null;
+  const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
   const canInspect = workspaceReady && !isRunning && !isExporting;
   const canExport = canInspect && queue.length > 0;
@@ -465,7 +425,7 @@ export default function App() {
             )}
             <QueueFilters search={filterValue} reviewFilter={reviewFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
               onSearch={setFilterValue} onReviewFilter={setReviewFilter} onSort={setSortOrder} />
-            <QueueList documents={filteredQueue} queueSize={queue.length} selectedId={selectedDocumentId}
+            <QueueList documents={filteredQueue} queueSize={queue.length} selectedId={selectedDocument?.id ?? null}
               fingerprints={duplicateFingerprintCounts} onSelect={setSelectedDocumentId} onAdd={handlePickDocuments}
               canAdd={canInspect} onReset={resetFilters} />
           </article>
