@@ -2,7 +2,7 @@
   "name": "docent",
   "version": "0.1.0",
   "private": true,
-  "description": "Desktop-first document operations control plane built with Electron and React.",
+  "description": "Local document review for PDFs and scans.",
   "main": "dist-electron/electron/main.js",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:renderer\" \"npm:dev:electron\" \"npm:dev:run\"",
@@ -11,7 +11,8 @@
     "dev:run": "wait-on tcp:5173 dist-electron/electron/main.js && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron dist-electron/electron/main.js",
     "build": "tsc -p tsconfig.node.json && vite build",
     "start": "electron dist-electron/electron/main.js",
-    "test": "tsx --test tests/**/*.test.ts"
+    "test": "tsx --test tests/**/*.test.ts",
+    "check": "npm run build && tsc --noEmit -p tsconfig.json && npm test"
   },
   "dependencies": {
     "pdf-parse": "^2.4.5",

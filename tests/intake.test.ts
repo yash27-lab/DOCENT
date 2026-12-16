@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { extractDroppedPaths, inspectInBatches, offsetProgress } from "../src/workspace/intake";
+
+test("inspects a large queue in order without crossing the IPC batch limit", async () => {
+  const files = Array.from({ length: 53 }, (_, index) => `/fixtures/example-${index}.pdf`);
+  const batchSizes: number[] = [];
+  const positions: number[][] = [];
+  const results = await inspectInBatches([...files, files[0]], async (paths) => {
+    batchSizes.push(paths.length);
+    return paths;
+  }, (offset, total) => positions.push([offset, total]));
+  assert.deepEqual(batchSizes, [24, 24, 5]);
+  assert.deepEqual(positions, [[0, 53], [24, 53], [48, 53]]);
+  assert.deepEqual(results, files);
+});
+
+test("does not request inspection for an empty queue", async () => {
+  assert.deepEqual(await inspectInBatches([], async () => assert.fail("unexpected inspection")), []);
+});
+
+test("later batches report progress within the full queue", () => {
+  const progress = offsetProgress({
+    stage: "Running OCR", currentFileIndex: 2, totalFiles: 5, fileName: "example.pdf",
+    detail: "Reading page", ocrPage: 1, ocrPageLimit: 3
+  }, 48, 53);
+  assert.equal(progress.currentFileIndex, 50);
+  assert.equal(progress.totalFiles, 53);
+  assert.equal(progress.ocrPage, 1);
+});
+
+test("a drop ignores files without native paths and deduplicates resolved paths", () => {
+  const paths = extractDroppedPaths(["", "/fixtures/example.pdf", "", "/fixtures/example.pdf"], (path) => path);
+  assert.deepEqual(paths, ["/fixtures/example.pdf"]);
+});

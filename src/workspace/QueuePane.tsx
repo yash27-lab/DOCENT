@@ -1,0 +1,120 @@
+import type { KeyboardEvent } from "react";
+import type { WorkspaceDocument } from "../../shared/contracts";
+import { reviewFilterOptions, type QueueSortOrder, type ReviewFilter } from "./query";
+import { countFingerprint } from "./summary";
+
+interface QueueFiltersProps {
+  search: string;
+  reviewFilter: ReviewFilter;
+  sort: QueueSortOrder;
+  reviewCounts: ReadonlyMap<ReviewFilter, number>;
+  onSearch: (value: string) => void;
+  onReviewFilter: (value: ReviewFilter) => void;
+  onSort: (value: QueueSortOrder) => void;
+}
+
+export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearch, onReviewFilter, onSort }: QueueFiltersProps) {
+  return (
+    <div className="queue-filters">
+      <div className="panel-toolbar">
+        <label className="search-shell">
+          <span className="search-label">Search documents</span>
+          <input className="search-input" type="search" maxLength={240} placeholder="Name, text, or notes"
+            value={search} onChange={(event) => onSearch(event.target.value)} />
+        </label>
+        <label className="sort-shell">
+          <span className="search-label">Sort</span>
+          <select className="sort-select" value={sort} onChange={(event) => onSort(event.target.value as QueueSortOrder)}>
+            <option value="added">Recently added</option>
+            <option value="name">File name</option>
+            <option value="size">Largest first</option>
+            <option value="pages">Most pages</option>
+          </select>
+        </label>
+      </div>
+      <div className="filter-chip-row" role="group" aria-label="Review status">
+        {reviewFilterOptions.map((status) => (
+          <button className={reviewFilter === status ? "filter-chip filter-chip-active" : "filter-chip"}
+            aria-pressed={reviewFilter === status} key={status} type="button" onClick={() => onReviewFilter(status)}>
+            {status}<span className="filter-chip-count">{reviewCounts.get(status) ?? 0}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface QueueListProps {
+  documents: readonly WorkspaceDocument[];
+  queueSize: number;
+  selectedId: string | null;
+  fingerprints: ReadonlyMap<string, number>;
+  onSelect: (id: string) => void;
+  onAdd: () => void;
+  canAdd: boolean;
+  onReset: () => void;
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function QueueList({ documents, queueSize, selectedId, fingerprints, onSelect, onAdd, canAdd, onReset }: QueueListProps) {
+  function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+    if (buttons.length === 0) return;
+    event.preventDefault();
+    const index = buttons.findIndex((button) => button === event.target);
+    const next = event.key === "Home" ? 0
+      : event.key === "End" ? buttons.length - 1
+      : Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
+    onSelect(documents[next].id);
+    buttons[next].focus();
+  }
+
+  if (documents.length === 0) {
+    return (
+      <div className="empty-state">
+        <strong>{queueSize > 0 ? "No matching documents" : "No documents yet"}</strong>
+        <p>{queueSize > 0 ? "Try a different search or clear the filters." : "Add files or drop them here to start a review."}</p>
+        {queueSize > 0
+          ? <button className="utility-button" type="button" onClick={onReset}>Clear filters</button>
+          : <button className="utility-button" type="button" disabled={!canAdd} onClick={onAdd}>Add files</button>}
+      </div>
+    );
+  }
+
+  return (
+    <ul className="queue-list" aria-label="Documents" onKeyDown={moveFocus}>
+      {documents.map((document, index) => {
+        const selected = document.id === selectedId;
+        const canTab = selected || (selectedId === null && index === 0);
+        const flags = [
+          document.status === "Error" ? "Inspection failed" : null,
+          document.analysis.sensitivity === "Restricted" ? "Restricted" : null,
+          document.pii.riskLevel === "High" ? "High identifier risk" : null,
+          countFingerprint(document, fingerprints) > 1 ? "Duplicate" : null
+        ].filter(Boolean);
+        return (
+          <li key={document.id}>
+            <button className={selected ? "queue-row queue-row-selected" : "queue-row"} aria-current={selected ? "true" : undefined}
+              tabIndex={canTab ? 0 : -1} onClick={() => onSelect(document.id)} type="button">
+              <span className="queue-file">
+                <strong>{document.name}</strong>
+                <small>
+                  {document.extension} · {formatSize(document.fileSizeBytes)}
+                  {document.pageCount !== null ? ` · ${document.pageCount} page${document.pageCount === 1 ? "" : "s"}` : ""}
+                </small>
+                {flags.length > 0 && <small className="queue-flags">{flags.join(" · ")}</small>}
+              </span>
+              <span className="review-status" data-status={document.review.status}>{document.review.status}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

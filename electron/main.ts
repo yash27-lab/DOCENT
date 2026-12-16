@@ -1,9 +1,20 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } from "electron";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
+import { inspectionBatchSize, maxWorkspaceDocuments } from "../shared/limits";
+import { createWorkspaceStore } from "./workspace-store";
+import type {
+  DocumentInspection,
+  InspectionProgress,
+  InspectionReport,
+  ReviewRecord,
+  ReviewStatus,
+  WorkspaceDocument,
+  WorkspaceState
+} from "../shared/contracts";
 import {
   buildDocumentIntelligence,
   type DocumentAnalysis,
@@ -20,8 +31,7 @@ import {
   sanitizeOcrResult,
   shouldRunPdfOcr,
   shutdownOcrWorker,
-  type OcrProgressUpdate,
-  type OcrResult
+  type OcrProgressUpdate
 } from "./local-ocr";
 
 const rendererIndexPath = path.join(__dirname, "../../dist/index.html");
@@ -31,90 +41,9 @@ let mainWindow: BrowserWindow | null = null;
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const previewPages = 2;
 const previewCharacters = 5000;
-const maxInspectionFiles = 24;
-const maxWorkspaceDocuments = 200;
 const maxPdfParseBytes = 15 * 1024 * 1024;
 const maxCsvExportBytes = 5 * 1024 * 1024;
 const supportedDocumentExtensions = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "CSV", "PNG", "JPG", "JPEG", "TIF", "TIFF"]);
-
-type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
-
-type ReviewState = {
-  status: ReviewStatus;
-  notes: string;
-  reviewedAt: string | null;
-};
-
-type DocumentInspection = {
-  name: string;
-  path: string;
-  extension: string;
-  fileSizeBytes: number;
-  modifiedAt: string;
-  sha256: string;
-  parser: string;
-  pageCount: number | null;
-  previewText: string;
-  previewPages: number;
-  extractedCharacters: number;
-  status: "Parsed locally" | "Metadata only" | "Error";
-  note: string;
-  ocr: OcrResult;
-  metadata: DocumentMetadata;
-  analysis: DocumentAnalysis;
-  extraction: StructuredExtraction;
-  pii: PiiScan;
-};
-
-type WorkspaceDocument = DocumentInspection & {
-  id: string;
-  review: ReviewState;
-};
-
-type WorkspaceState = {
-  version: 1;
-  filterValue: string;
-  documents: WorkspaceDocument[];
-  savedAt: string;
-};
-
-type InspectionProgress = {
-  stage: "Inspecting file" | "Running OCR" | "Completed";
-  currentFileIndex: number;
-  totalFiles: number;
-  fileName: string;
-  detail: string;
-  ocrPage: number | null;
-  ocrPageLimit: number | null;
-};
-
-type InspectionReport = {
-  generatedAt: string;
-  summary: {
-    documentsSelected: number;
-    parsedLocally: number;
-    ocrCompleted: number;
-    classified: number;
-    metadataOnly: number;
-    issues: number;
-    restricted: number;
-    duplicates: number;
-    totalPages: number;
-    activeFilter: string | null;
-    pendingReview?: number;
-    approved?: number;
-    needsReview?: number;
-    rejected?: number;
-    documentsWithPii?: number;
-    highPiiRisk?: number;
-  };
-  documents: Array<
-    WorkspaceDocument & {
-      duplicate: boolean;
-      duplicateCount: number;
-    }
-  >;
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -147,7 +76,7 @@ function asStringArray(value: unknown, maxItems = 16, maxLength = 180) {
     .map((entry) => entry.slice(0, maxLength));
 }
 
-function createDefaultReviewState(): ReviewState {
+function createDefaultReviewState(): ReviewRecord {
   return {
     status: "Pending",
     notes: "",
@@ -163,7 +92,7 @@ function sanitizeReviewStatus(value: unknown): ReviewStatus {
   return "Pending";
 }
 
-function sanitizeReviewState(value: unknown): ReviewState {
+function sanitizeReviewState(value: unknown): ReviewRecord {
   if (!isRecord(value)) {
     return createDefaultReviewState();
   }
@@ -393,7 +322,7 @@ async function hashFile(filePath: string) {
   });
 }
 
-function sanitizeInspectablePaths(input: unknown) {
+function sanitizeInspectablePaths(input: unknown, limit = inspectionBatchSize) {
   if (!Array.isArray(input)) {
     return [];
   }
@@ -416,7 +345,7 @@ function sanitizeInspectablePaths(input: unknown) {
 
     uniquePaths.add(trimmed);
 
-    if (uniquePaths.size >= maxInspectionFiles) {
+    if (uniquePaths.size >= limit) {
       break;
     }
   }
@@ -435,7 +364,7 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
   }
 
   return {
-    id: asString(value.id, filePath, 400),
+    id: filePath,
     name: asString(value.name, path.basename(filePath), 240),
     path: filePath,
     extension: getExtension(filePath),
@@ -462,16 +391,19 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
 }
 
 function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
-  if (!isRecord(input)) {
+  if (!isRecord(input) || input.version !== 1 || !Array.isArray(input.documents)) {
     return null;
   }
 
-  const documents = Array.isArray(input.documents)
-    ? input.documents
-        .map((document) => sanitizeWorkspaceDocument(document))
-        .filter((document): document is WorkspaceDocument => document !== null)
-        .slice(0, maxWorkspaceDocuments)
-    : [];
+  if (input.documents.length > maxWorkspaceDocuments) return null;
+  const documents: WorkspaceDocument[] = [];
+  const paths = new Set<string>();
+  for (const raw of input.documents) {
+    const document = sanitizeWorkspaceDocument(raw);
+    if (!document || paths.has(document.path)) return null;
+    paths.add(document.path);
+    documents.push(document);
+  }
 
   return {
     version: 1,
@@ -481,30 +413,7 @@ function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
   };
 }
 
-async function readWorkspaceState() {
-  try {
-    const raw = await readFile(getWorkspaceStatePath(), "utf8");
-    return sanitizeWorkspaceState(JSON.parse(raw));
-  } catch (error) {
-    const nodeError = error as NodeJS.ErrnoException;
-    if (nodeError.code === "ENOENT") {
-      return null;
-    }
-
-    return null;
-  }
-}
-
-async function writeWorkspaceState(state: WorkspaceState) {
-  const workspaceStatePath = getWorkspaceStatePath();
-  const temporaryPath = `${workspaceStatePath}.tmp`;
-  await mkdir(path.dirname(workspaceStatePath), { recursive: true });
-
-  // Write to a sibling file first so a crash mid-write cannot corrupt the
-  // only copy of the operator's workspace.
-  await writeFile(temporaryPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-  await rename(temporaryPath, workspaceStatePath);
-}
+const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
 
 async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number): Promise<DocumentInspection> {
   const fileStats = await stat(filePath);
@@ -547,7 +456,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     previewPages: 0,
     extractedCharacters: 0,
     status: "Metadata only",
-    note: "Local parsing is currently implemented for PDF, PNG, and JPEG files.",
+    note: "DOCENT shows file details only for this file type.",
     ocr: createDefaultOcrResult(),
     metadata: {
       title: "",
@@ -787,9 +696,9 @@ async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1540,
     height: 980,
-    minWidth: 1180,
-    minHeight: 760,
-    backgroundColor: "#f1f4f8",
+    minWidth: 640,
+    minHeight: 560,
+    backgroundColor: "#f4f5f5",
     title: "DOCENT",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     webPreferences: {
@@ -902,7 +811,10 @@ ipcMain.handle("documents:pick", async () => {
     return [];
   }
 
-  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths)));
+  if (result.filePaths.length > maxWorkspaceDocuments) {
+    throw new Error(`Select no more than ${maxWorkspaceDocuments} files at a time.`);
+  }
+  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments)));
 });
 
 ipcMain.handle("documents:inspect", async (_event, filePaths: unknown) =>
@@ -982,7 +894,7 @@ ipcMain.handle("documents:export-csv", async (_event, csv: unknown) => {
   };
 });
 
-ipcMain.handle("workspace:load", async () => readWorkspaceState());
+ipcMain.handle("workspace:load", async () => workspaceStore.load());
 
 ipcMain.handle("workspace:save", async (_event, state: unknown) => {
   const sanitized = sanitizeWorkspaceState(state);
@@ -990,6 +902,6 @@ ipcMain.handle("workspace:save", async (_event, state: unknown) => {
     return false;
   }
 
-  await writeWorkspaceState(sanitized);
+  await workspaceStore.save(sanitized);
   return true;
 });

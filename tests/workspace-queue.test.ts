@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { maxWorkspaceDocuments } from "../shared/limits";
+import type { ReviewRecord } from "../shared/contracts";
+import { applyReinspection, mergeInspectedDocuments } from "../src/workspace/queue";
+import { inspection, workspaceDocument } from "./fixtures/workspace";
+
+const approval: ReviewRecord = { status: "Approved", notes: "Checked against source.", reviewedAt: "2026-01-01T00:00:00.000Z" };
+
+test("a refresh keeps an approval only for the same successfully inspected bytes", () => {
+  const previous = workspaceDocument("example.pdf", { review: approval });
+  const [unchanged] = mergeInspectedDocuments([previous], [inspection(previous.name)]).queue;
+  assert.deepEqual(unchanged.review, approval);
+
+  const [changed] = mergeInspectedDocuments([previous], [inspection(previous.name, { sha256: "b".repeat(64) })]).queue;
+  assert.deepEqual(changed.review, { status: "Needs review", notes: approval.notes, reviewedAt: null });
+
+  const [failed] = applyReinspection([previous], [inspection(previous.name, { status: "Error", sha256: "" })]);
+  assert.equal(failed.review.status, "Needs review");
+  assert.equal(failed.review.reviewedAt, null);
+});
+
+test("reinspection preserves the order and rows that did not return a result", () => {
+  const first = workspaceDocument("first.pdf");
+  const second = workspaceDocument("second.pdf");
+  const updated = inspection(second.name, { pageCount: 4 });
+  const result = applyReinspection([first, second], [updated, inspection("other.pdf")]);
+  assert.equal(result.length, 2);
+  assert.equal(result[0], first);
+  assert.equal(result[1].pageCount, 4);
+});
+
+test("a repeated path is staged once and the later result wins", () => {
+  const retained = workspaceDocument("retained.pdf");
+  const queue = mergeInspectedDocuments([retained], [inspection("new.pdf"), inspection("new.pdf", { pageCount: 3 })]).queue;
+  assert.deepEqual(queue.map((item) => [item.name, item.pageCount]), [["new.pdf", 3], ["retained.pdf", 1]]);
+});
+
+test("a full queue never drops previous review records to make room for new files", () => {
+  const queue = Array.from({ length: maxWorkspaceDocuments }, (_, index) => workspaceDocument(`file-${index}.pdf`, { review: approval }));
+  const refreshing = inspection(queue[0].name, { pageCount: 2 });
+  const result = mergeInspectedDocuments(queue, [inspection("new.pdf"), refreshing]);
+  assert.equal(result.added, 0);
+  assert.equal(result.updated, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.queue.length, maxWorkspaceDocuments);
+  assert.equal(result.queue[0].pageCount, 2);
+  assert.deepEqual(result.queue.map((item) => item.review), queue.map((item) => item.review));
+});
