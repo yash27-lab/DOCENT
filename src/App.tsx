@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
@@ -7,7 +7,8 @@ import type {
 } from "../shared/contracts";
 import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
-import { reviewFilterOptions, visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
+import { visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
+import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { buildInspectionReport, buildQueueCsv } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
@@ -23,18 +24,6 @@ import {
 
 type View = "operations" | "workflow" | "security" | "market";
 type QueueItem = WorkspaceDocument;
-function formatBytes(value: number) {
-  if (value < 1024) {
-    return `${value} B`;
-  }
-
-  if (value < 1024 * 1024) {
-    return `${(value / 1024).toFixed(1)} KB`;
-  }
-
-  return `${(value / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function formatDate(value: string | null) {
   if (!value) {
     return "Not available";
@@ -289,26 +278,6 @@ export default function App() {
     } finally {
       setIsExporting(false);
     }
-  }
-
-  function handleQueueKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || filteredQueue.length === 0) {
-      return;
-    }
-
-    event.preventDefault();
-    const currentIndex = filteredQueue.findIndex((item) => item.id === selectedDocumentId);
-
-    if (currentIndex === -1) {
-      setSelectedDocumentId(filteredQueue[0].id);
-      return;
-    }
-
-    const nextIndex =
-      event.key === "ArrowDown"
-        ? Math.min(filteredQueue.length - 1, currentIndex + 1)
-        : Math.max(0, currentIndex - 1);
-    setSelectedDocumentId(filteredQueue[nextIndex].id);
   }
 
   async function handleRevealSelected() {
@@ -604,32 +573,16 @@ export default function App() {
                 Drag files from Finder into this queue to inspect them locally. DOCENT upserts by file path, so re-dropping a document refreshes it instead of duplicating the row.
               </div>
 
+              <QueueFilters
+                search={filterValue}
+                reviewFilter={reviewFilter}
+                sort={sortOrder}
+                reviewCounts={reviewFilterCounts}
+                onSearch={setFilterValue}
+                onReviewFilter={setReviewFilter}
+                onSort={setSortOrder}
+              />
               <div className="panel-toolbar">
-                <label className="search-shell">
-                  <span className="search-label">Search queue</span>
-                  <input
-                    className="search-input"
-                    onChange={(event) => setFilterValue(event.target.value)}
-                    placeholder="Filter by name, review status, extraction, metadata, or text"
-                    type="text"
-                    value={filterValue}
-                  />
-                </label>
-
-                <label className="sort-shell">
-                  <span className="search-label">Sort</span>
-                  <select
-                    className="sort-select"
-                    onChange={(event) => setSortOrder(event.target.value as QueueSortOrder)}
-                    value={sortOrder}
-                  >
-                    <option value="added">Recently staged</option>
-                    <option value="name">Name</option>
-                    <option value="size">Largest first</option>
-                    <option value="pages">Most pages</option>
-                  </select>
-                </label>
-
                 <div className="toolbar-actions">
                   <div className="toolbar-meta">
                     {filteredQueue.length} result{filteredQueue.length === 1 ? "" : "s"}
@@ -644,20 +597,6 @@ export default function App() {
                     Clear queue
                   </button>
                 </div>
-              </div>
-
-              <div className="filter-chip-row" role="group" aria-label="Filter by review status">
-                {reviewFilterOptions.map((option) => (
-                  <button
-                    className={reviewFilter === option ? "filter-chip filter-chip-active" : "filter-chip"}
-                    key={option}
-                    onClick={() => setReviewFilter(option)}
-                    type="button"
-                  >
-                    {option}
-                    <span className="filter-chip-count">{reviewFilterCounts.get(option) ?? 0}</span>
-                  </button>
-                ))}
               </div>
 
               <div className="summary-strip">
@@ -702,62 +641,19 @@ export default function App() {
               )}
               {statusMessage ? <p className="inline-note" role="status">{statusMessage}</p> : null}
 
-              <div className="table" onKeyDown={handleQueueKeyDown}>
-                <div className="table-head">
-                  <span>Document</span>
-                  <span>Pages</span>
-                  <span>Parser</span>
-                  <span>Extracted</span>
-                  <span>Status</span>
-                </div>
-                {filteredQueue.length === 0 ? (
-                  <div className="empty-state">
-                    <strong>{queue.length === 0 ? "No staged documents" : "No matching documents"}</strong>
-                    <p>
-                      {queue.length === 0
-                        ? "Select documents or drag them from Finder to inspect them locally. PDFs, PNGs, and JPEGs can now surface review controls, bounded OCR results, and structured extraction where available."
-                        : "Adjust the filter to see matching documents or export the full inspection report."}
-                    </p>
-                  </div>
-                ) : (
-                  filteredQueue.map((item) => {
-                    const duplicateFingerprintCount = countFingerprint(item, duplicateFingerprintCounts);
-
-                    return (
-                      <button
-                        className={selectedDocumentId === item.id ? "table-row table-row-active" : "table-row"}
-                        key={item.id}
-                        onClick={() => setSelectedDocumentId(item.id)}
-                        type="button"
-                      >
-                        <span>
-                          <strong>{item.name}</strong>
-                          <small>
-                            {item.extension}  •  {formatBytes(item.fileSizeBytes)}
-                          </small>
-                          <small className="table-classification">
-                            {item.analysis.documentClass}  •  {item.analysis.sensitivity}
-                          </small>
-                          <small className="table-review">Review: {item.review.status}</small>
-                          {item.ocr.status !== "Not run" ? (
-                            <small className="table-ocr">
-                              OCR: {item.ocr.status}
-                              {item.ocr.pagesProcessed > 0 ? `  •  ${item.ocr.pagesProcessed} page(s)` : ""}
-                              {item.ocr.confidence !== null ? `  •  ${item.ocr.confidence}%` : ""}
-                            </small>
-                          ) : null}
-                          {item.pii.riskLevel === "High" ? <small className="table-flag">High PII exposure</small> : null}
-                          {duplicateFingerprintCount > 1 ? <small className="table-flag">Duplicate fingerprint in queue</small> : null}
-                        </span>
-                        <span>{item.pageCount ?? "n/a"}</span>
-                        <span>{item.parser}</span>
-                        <span>{item.extractedCharacters ? `${item.extractedCharacters} chars` : "n/a"}</span>
-                        <span className={`status-tag status-${item.status.replace(/\s+/g, "-").toLowerCase()}`}>{item.status}</span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
+              <QueueList
+                documents={filteredQueue}
+                queueSize={queue.length}
+                selectedId={selectedDocumentId}
+                fingerprints={duplicateFingerprintCounts}
+                onSelect={setSelectedDocumentId}
+                onAdd={handlePickDocuments}
+                canAdd={workspaceReady && !isRunning}
+                onReset={() => {
+                  setFilterValue("");
+                  setReviewFilter("All");
+                }}
+              />
             </article>
 
             <article className="panel">
