@@ -8,6 +8,7 @@ import type {
   WorkspaceDocument,
   WorkspaceState
 } from "../shared/contracts";
+import { inspectInBatches } from "./workspace/intake";
 import {
   analystNotes,
   betterProductMoves,
@@ -477,11 +478,18 @@ export default function App() {
     setInspectionProgress(null);
 
     try {
-      const currentQueue = queueRef.current;
-      const reviewByPath = new Map(currentQueue.map((item) => [item.path, item.review]));
-      const inspected = await window.docent.inspectDocuments(currentQueue.map((item) => item.path));
-      setQueue(inspected.map((document) => toQueueItem(document, reviewByPath.get(document.path))));
-      setStatusMessage(`Re-inspected ${inspected.length} document(s) locally.`);
+      const inspected = await inspectInBatches(
+        queueRef.current.map((item) => item.path),
+        window.docent.inspectDocuments
+      );
+      const byPath = new Map(inspected.map((document) => [document.path, document]));
+      setQueue((current) =>
+        current.map((item) => {
+          const updated = byPath.get(item.path);
+          return updated ? toQueueItem(updated, item.review) : item;
+        })
+      );
+      setStatusMessage(`Inspected ${inspected.length} files again.`);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to re-run local inspection."));
     } finally {

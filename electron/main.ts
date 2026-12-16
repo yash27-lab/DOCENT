@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
+import { inspectionBatchSize } from "../shared/limits";
 import type {
   DocumentInspection,
   InspectionProgress,
@@ -39,7 +40,6 @@ let mainWindow: BrowserWindow | null = null;
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const previewPages = 2;
 const previewCharacters = 5000;
-const maxInspectionFiles = 24;
 const maxWorkspaceDocuments = 200;
 const maxPdfParseBytes = 15 * 1024 * 1024;
 const maxCsvExportBytes = 5 * 1024 * 1024;
@@ -345,7 +345,7 @@ function sanitizeInspectablePaths(input: unknown) {
 
     uniquePaths.add(trimmed);
 
-    if (uniquePaths.size >= maxInspectionFiles) {
+    if (uniquePaths.size >= inspectionBatchSize) {
       break;
     }
   }
