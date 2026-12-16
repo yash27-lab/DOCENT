@@ -1,0 +1,107 @@
+import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "../electron/document-intelligence";
+import type { OcrResult } from "../electron/local-ocr";
+
+export type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
+
+export type ReviewRecord = {
+  status: ReviewStatus;
+  notes: string;
+  reviewedAt: string | null;
+};
+
+export type DocumentInspection = {
+  name: string;
+  path: string;
+  extension: string;
+  fileSizeBytes: number;
+  modifiedAt: string;
+  sha256: string;
+  parser: string;
+  pageCount: number | null;
+  previewText: string;
+  previewPages: number;
+  extractedCharacters: number;
+  status: "Parsed locally" | "Metadata only" | "Error";
+  note: string;
+  ocr: OcrResult;
+  metadata: DocumentMetadata;
+  analysis: DocumentAnalysis;
+  extraction: StructuredExtraction;
+  pii: PiiScan;
+};
+
+export type WorkspaceDocument = DocumentInspection & {
+  id: string;
+  review: ReviewRecord;
+};
+
+export type WorkspaceState = {
+  version: 1;
+  filterValue: string;
+  documents: WorkspaceDocument[];
+  savedAt: string;
+};
+
+export type InspectionProgress = {
+  stage: "Inspecting file" | "Running OCR" | "Completed";
+  currentFileIndex: number;
+  totalFiles: number;
+  fileName: string;
+  detail: string;
+  ocrPage: number | null;
+  ocrPageLimit: number | null;
+};
+
+export type InspectionReport = {
+  generatedAt: string;
+  summary: {
+    documentsSelected: number;
+    parsedLocally: number;
+    ocrCompleted: number;
+    classified: number;
+    metadataOnly: number;
+    issues: number;
+    restricted: number;
+    duplicates: number;
+    totalPages: number;
+    activeFilter: string | null;
+    pendingReview?: number;
+    approved?: number;
+    needsReview?: number;
+    rejected?: number;
+    documentsWithPii?: number;
+    highPiiRisk?: number;
+  };
+  documents: Array<
+    WorkspaceDocument & {
+      duplicate: boolean;
+      duplicateCount: number;
+    }
+  >;
+};
+
+export interface DocentMetadata {
+  name: string;
+  version: string;
+  chrome: string;
+  electron: string;
+  platform: string;
+}
+
+export interface ExportReportResult {
+  saved: boolean;
+  path?: string;
+}
+
+export interface DocentBridge {
+  getMetadata: () => Promise<DocentMetadata>;
+  openExternal: (url: string) => Promise<boolean>;
+  pickDocuments: () => Promise<DocumentInspection[]>;
+  inspectDocuments: (paths: string[]) => Promise<DocumentInspection[]>;
+  onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;
+  revealDocument: (path: string) => Promise<boolean>;
+  exportReport: (report: InspectionReport) => Promise<ExportReportResult>;
+  exportCsv: (csv: string) => Promise<ExportReportResult>;
+  loadWorkspace: () => Promise<WorkspaceState | null>;
+  saveWorkspace: (state: WorkspaceState) => Promise<boolean>;
+}

@@ -1,4 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import type {
+  DocumentInspection as PickedDocument,
+  InspectionProgress,
+  InspectionReport,
+  ReviewRecord,
+  ReviewStatus,
+  WorkspaceDocument,
+  WorkspaceState
+} from "../shared/contracts";
 import {
   analystNotes,
   betterProductMoves,

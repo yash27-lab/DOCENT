@@ -4,6 +4,15 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
+import type {
+  DocumentInspection,
+  InspectionProgress,
+  InspectionReport,
+  ReviewRecord,
+  ReviewStatus,
+  WorkspaceDocument,
+  WorkspaceState
+} from "../shared/contracts";
 import {
   buildDocumentIntelligence,
   type DocumentAnalysis,
@@ -20,8 +29,7 @@ import {
   sanitizeOcrResult,
   shouldRunPdfOcr,
   shutdownOcrWorker,
-  type OcrProgressUpdate,
-  type OcrResult
+  type OcrProgressUpdate
 } from "./local-ocr";
 
 const rendererIndexPath = path.join(__dirname, "../../dist/index.html");
@@ -36,85 +44,6 @@ const maxWorkspaceDocuments = 200;
 const maxPdfParseBytes = 15 * 1024 * 1024;
 const maxCsvExportBytes = 5 * 1024 * 1024;
 const supportedDocumentExtensions = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "CSV", "PNG", "JPG", "JPEG", "TIF", "TIFF"]);
-
-type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
-
-type ReviewState = {
-  status: ReviewStatus;
-  notes: string;
-  reviewedAt: string | null;
-};
-
-type DocumentInspection = {
-  name: string;
-  path: string;
-  extension: string;
-  fileSizeBytes: number;
-  modifiedAt: string;
-  sha256: string;
-  parser: string;
-  pageCount: number | null;
-  previewText: string;
-  previewPages: number;
-  extractedCharacters: number;
-  status: "Parsed locally" | "Metadata only" | "Error";
-  note: string;
-  ocr: OcrResult;
-  metadata: DocumentMetadata;
-  analysis: DocumentAnalysis;
-  extraction: StructuredExtraction;
-  pii: PiiScan;
-};
-
-type WorkspaceDocument = DocumentInspection & {
-  id: string;
-  review: ReviewState;
-};
-
-type WorkspaceState = {
-  version: 1;
-  filterValue: string;
-  documents: WorkspaceDocument[];
-  savedAt: string;
-};
-
-type InspectionProgress = {
-  stage: "Inspecting file" | "Running OCR" | "Completed";
-  currentFileIndex: number;
-  totalFiles: number;
-  fileName: string;
-  detail: string;
-  ocrPage: number | null;
-  ocrPageLimit: number | null;
-};
-
-type InspectionReport = {
-  generatedAt: string;
-  summary: {
-    documentsSelected: number;
-    parsedLocally: number;
-    ocrCompleted: number;
-    classified: number;
-    metadataOnly: number;
-    issues: number;
-    restricted: number;
-    duplicates: number;
-    totalPages: number;
-    activeFilter: string | null;
-    pendingReview?: number;
-    approved?: number;
-    needsReview?: number;
-    rejected?: number;
-    documentsWithPii?: number;
-    highPiiRisk?: number;
-  };
-  documents: Array<
-    WorkspaceDocument & {
-      duplicate: boolean;
-      duplicateCount: number;
-    }
-  >;
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -147,7 +76,7 @@ function asStringArray(value: unknown, maxItems = 16, maxLength = 180) {
     .map((entry) => entry.slice(0, maxLength));
 }
 
-function createDefaultReviewState(): ReviewState {
+function createDefaultReviewState(): ReviewRecord {
   return {
     status: "Pending",
     notes: "",
@@ -163,7 +92,7 @@ function sanitizeReviewStatus(value: unknown): ReviewStatus {
   return "Pending";
 }
 
-function sanitizeReviewState(value: unknown): ReviewState {
+function sanitizeReviewState(value: unknown): ReviewRecord {
   if (!isRecord(value)) {
     return createDefaultReviewState();
   }

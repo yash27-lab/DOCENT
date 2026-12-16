@@ -1,12 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-contextBridge.exposeInMainWorld("docent", {
+import type { DocentBridge, InspectionProgress, InspectionReport, WorkspaceState } from "../shared/contracts";
+
+const docent = {
   getMetadata: () => ipcRenderer.invoke("app:get-metadata"),
   openExternal: (url: string) => ipcRenderer.invoke("app:open-external", url),
   pickDocuments: () => ipcRenderer.invoke("documents:pick"),
   inspectDocuments: (paths: string[]) => ipcRenderer.invoke("documents:inspect", paths),
-  onInspectionProgress: (callback: (progress: unknown) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, progress: unknown) => {
+  onInspectionProgress: (callback: (progress: InspectionProgress) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: InspectionProgress) => {
       callback(progress);
     };
 
@@ -17,8 +19,10 @@ contextBridge.exposeInMainWorld("docent", {
     };
   },
   revealDocument: (path: string) => ipcRenderer.invoke("documents:reveal", path),
-  exportReport: (report: unknown) => ipcRenderer.invoke("documents:export-report", report),
+  exportReport: (report: InspectionReport) => ipcRenderer.invoke("documents:export-report", report),
   exportCsv: (csv: string) => ipcRenderer.invoke("documents:export-csv", csv),
   loadWorkspace: () => ipcRenderer.invoke("workspace:load"),
-  saveWorkspace: (state: unknown) => ipcRenderer.invoke("workspace:save", state)
-});
+  saveWorkspace: (state: WorkspaceState) => ipcRenderer.invoke("workspace:save", state)
+} satisfies DocentBridge;
+
+contextBridge.exposeInMainWorld("docent", docent);
