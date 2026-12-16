@@ -1,0 +1,39 @@
+import type { WorkspaceDocument } from "../../shared/contracts";
+
+export function countFingerprints(queue: readonly WorkspaceDocument[]) {
+  const counts = new Map<string, number>();
+  for (const { sha256 } of queue) {
+    if (sha256) counts.set(sha256, (counts.get(sha256) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function countFingerprint(document: WorkspaceDocument, counts: ReadonlyMap<string, number>) {
+  return document.sha256 ? counts.get(document.sha256) ?? 1 : 0;
+}
+
+export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints: ReadonlyMap<string, number>) {
+  const summary = {
+    documentsSelected: queue.length, parsedLocally: 0, ocrCompleted: 0, classified: 0, metadataOnly: 0,
+    issues: 0, restricted: 0, duplicates: 0, totalPages: 0, pendingReview: 0, approved: 0,
+    needsReview: 0, rejected: 0, documentsWithPii: 0, highPiiRisk: 0
+  };
+  for (const document of queue) {
+    const { status, analysis, ocr, review, pii } = document;
+    if (status === "Parsed locally") summary.parsedLocally++;
+    if (status === "Error") summary.issues++;
+    if (status === "Metadata only") summary.metadataOnly++;
+    if (ocr.status === "Completed") summary.ocrCompleted++;
+    if (analysis.confidence >= 60) summary.classified++;
+    if (analysis.sensitivity === "Restricted") summary.restricted++;
+    if (countFingerprint(document, fingerprints) > 1) summary.duplicates++;
+    summary.totalPages += document.pageCount ?? 0;
+    if (review.status === "Pending") summary.pendingReview++;
+    if (review.status === "Approved") summary.approved++;
+    if (review.status === "Needs review") summary.needsReview++;
+    if (review.status === "Rejected") summary.rejected++;
+    if (pii.totalMatches > 0) summary.documentsWithPii++;
+    if (pii.riskLevel === "High") summary.highPiiRisk++;
+  }
+  return summary;
+}

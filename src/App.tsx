@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEven
 import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
-  InspectionReport,
   ReviewStatus,
   WorkspaceDocument,
   WorkspaceState
@@ -10,6 +9,8 @@ import type {
 import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
 import { reviewFilterOptions, visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
+import { buildInspectionReport, buildQueueCsv } from "./workspace/reports";
+import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import {
   analystNotes,
   betterProductMoves,
@@ -58,61 +59,6 @@ function formatDuration(value: number | null) {
   }
 
   return `${(value / 1000).toFixed(2)} s`;
-}
-
-function escapeCsvValue(value: string | number | null) {
-  let text = value === null ? "" : String(value);
-
-  // Neutralize spreadsheet formula injection before quoting.
-  if (/^[=+\-@\t]/.test(text)) {
-    text = `'${text}`;
-  }
-
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function buildQueueCsv(queue: QueueItem[], duplicateFingerprintCounts: Map<string, number>) {
-  const header = [
-    "Name",
-    "Extension",
-    "Size (bytes)",
-    "Pages",
-    "Inspection status",
-    "Document class",
-    "Sensitivity",
-    "Classification confidence",
-    "PII risk",
-    "PII matches",
-    "Extraction template",
-    "Review status",
-    "Reviewed at",
-    "OCR status",
-    "Duplicate",
-    "SHA-256",
-    "Path"
-  ];
-
-  const rows = queue.map((item) => [
-    item.name,
-    item.extension,
-    item.fileSizeBytes,
-    item.pageCount ?? "",
-    item.status,
-    item.analysis.documentClass,
-    item.analysis.sensitivity,
-    item.analysis.confidence,
-    item.pii.riskLevel,
-    item.pii.totalMatches,
-    item.extraction.template ?? "",
-    item.review.status,
-    item.review.reviewedAt ?? "",
-    item.ocr.status,
-    (duplicateFingerprintCounts.get(item.sha256) ?? 0) > 1 ? "Yes" : "No",
-    item.sha256,
-    item.path
-  ]);
-
-  return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;
 }
 
 function summarizeQueueMerge(currentQueue: QueueItem[], documents: PickedDocument[]) {
@@ -165,39 +111,6 @@ function buildWorkspaceState(queue: QueueItem[], filterValue: string): Workspace
   };
 }
 
-function buildInspectionReport(
-  queue: QueueItem[],
-  duplicateFingerprintCounts: Map<string, number>,
-  activeFilter: string
-): InspectionReport {
-  return {
-    generatedAt: new Date().toISOString(),
-    summary: {
-      documentsSelected: queue.length,
-      parsedLocally: queue.filter((item) => item.status === "Parsed locally").length,
-      ocrCompleted: queue.filter((item) => item.ocr.status === "Completed").length,
-      classified: queue.filter((item) => item.analysis.confidence >= 60).length,
-      metadataOnly: queue.filter((item) => item.status === "Metadata only").length,
-      issues: queue.filter((item) => item.status === "Error").length,
-      restricted: queue.filter((item) => item.analysis.sensitivity === "Restricted").length,
-      duplicates: queue.filter((item) => (duplicateFingerprintCounts.get(item.sha256) ?? 0) > 1).length,
-      totalPages: queue.reduce((total, item) => total + (item.pageCount ?? 0), 0),
-      activeFilter: activeFilter.trim() || null,
-      pendingReview: queue.filter((item) => item.review.status === "Pending").length,
-      approved: queue.filter((item) => item.review.status === "Approved").length,
-      needsReview: queue.filter((item) => item.review.status === "Needs review").length,
-      rejected: queue.filter((item) => item.review.status === "Rejected").length,
-      documentsWithPii: queue.filter((item) => item.pii.totalMatches > 0).length,
-      highPiiRisk: queue.filter((item) => item.pii.riskLevel === "High").length
-    },
-    documents: queue.map((item) => ({
-      ...item,
-      duplicate: (duplicateFingerprintCounts.get(item.sha256) ?? 0) > 1,
-      duplicateCount: duplicateFingerprintCounts.get(item.sha256) ?? 1
-    }))
-  };
-}
-
 function formatInspectionProgress(progress: InspectionProgress | null) {
   if (!progress) {
     return "";
@@ -227,14 +140,8 @@ export default function App() {
   const dragDepthRef = useRef(0);
   const queueRef = useRef(queue);
 
-  const duplicateFingerprintCounts = useMemo(
-    () =>
-      queue.reduce((counts, item) => {
-        counts.set(item.sha256, (counts.get(item.sha256) ?? 0) + 1);
-        return counts;
-      }, new Map<string, number>()),
-    [queue]
-  );
+  const duplicateFingerprintCounts = useMemo(() => countFingerprints(queue), [queue]);
+  const summary = useMemo(() => summarizeQueue(queue, duplicateFingerprintCounts), [queue, duplicateFingerprintCounts]);
   const filteredQueue = useMemo(
     () => visibleDocuments(queue, filterValue, reviewFilter, sortOrder),
     [queue, filterValue, reviewFilter, sortOrder]
@@ -600,17 +507,19 @@ export default function App() {
   }
 
   const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? null;
-  const parsedCount = queue.filter((item) => item.status === "Parsed locally").length;
-  const classifiedCount = queue.filter((item) => item.analysis.confidence >= 60).length;
-  const issueCount = queue.filter((item) => item.status === "Error").length;
-  const restrictedCount = queue.filter((item) => item.analysis.sensitivity === "Restricted").length;
-  const totalPages = queue.reduce((total, item) => total + (item.pageCount ?? 0), 0);
-  const duplicateCount = queue.filter((item) => (duplicateFingerprintCounts.get(item.sha256) ?? 0) > 1).length;
-  const ocrCompletedCount = queue.filter((item) => item.ocr.status === "Completed").length;
-  const pendingReviewCount = queue.filter((item) => item.review.status === "Pending").length;
-  const approvedCount = queue.filter((item) => item.review.status === "Approved").length;
-  const piiFlaggedCount = queue.filter((item) => item.pii.totalMatches > 0).length;
-  const selectedDuplicateCount = selectedDocument ? duplicateFingerprintCounts.get(selectedDocument.sha256) ?? 1 : 0;
+  const {
+    parsedLocally: parsedCount,
+    classified: classifiedCount,
+    issues: issueCount,
+    restricted: restrictedCount,
+    totalPages,
+    duplicates: duplicateCount,
+    ocrCompleted: ocrCompletedCount,
+    pendingReview: pendingReviewCount,
+    approved: approvedCount,
+    documentsWithPii: piiFlaggedCount
+  } = summary;
+  const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
   const inspectionProgressLabel = formatInspectionProgress(inspectionProgress);
 
   return (
@@ -847,7 +756,7 @@ export default function App() {
                   </div>
                 ) : (
                   filteredQueue.map((item) => {
-                    const duplicateFingerprintCount = duplicateFingerprintCounts.get(item.sha256) ?? 1;
+                    const duplicateFingerprintCount = countFingerprint(item, duplicateFingerprintCounts);
 
                     return (
                       <button
