@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
-  ReviewStatus,
-  WorkspaceDocument
+  ReviewStatus
 } from "../shared/contracts";
+import { maxWorkspaceDocuments } from "../shared/limits";
 import { extractDroppedPaths } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
@@ -14,40 +14,6 @@ import { DocumentPane } from "./workspace/DocumentPane";
 import { buildInspectionReport, buildQueueCsv } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
-type QueueItem = WorkspaceDocument;
-function summarizeQueueMerge(currentQueue: QueueItem[], documents: PickedDocument[]) {
-  const existingPaths = new Set(currentQueue.map((item) => item.path));
-  let added = 0;
-  let updated = 0;
-
-  documents.forEach((document) => {
-    if (existingPaths.has(document.path)) {
-      updated += 1;
-      return;
-    }
-
-    added += 1;
-  });
-
-  return { added, updated };
-}
-
-function formatQueueMergeMessage(added: number, updated: number, sourceLabel: string) {
-  if (added === 0 && updated === 0) {
-    return "";
-  }
-
-  if (added > 0 && updated > 0) {
-    return `Added ${added} document(s) from ${sourceLabel} and refreshed ${updated} existing item(s).`;
-  }
-
-  if (added > 0) {
-    return `Added ${added} document(s) from ${sourceLabel}.`;
-  }
-
-  return `Refreshed ${updated} existing document(s) from ${sourceLabel}.`;
-}
-
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -101,6 +67,21 @@ export default function App() {
     queueRef.current = queue;
   }, [queue]);
 
+  function stageFiles(inspected: PickedDocument[]) {
+    const result = mergeInspectedDocuments(queueRef.current, inspected);
+    setQueue(result.queue);
+    if (result.selectedId !== null) {
+      setSelectedDocumentId(result.selectedId);
+      setFilterValue("");
+      setReviewFilter("All");
+    }
+    const changes = [];
+    if (result.added > 0) changes.push(`Added ${result.added} ${result.added === 1 ? "file" : "files"}.`);
+    if (result.updated > 0) changes.push(`Refreshed ${result.updated} ${result.updated === 1 ? "file" : "files"}.`);
+    if (result.skipped > 0) changes.push(`Queue limit: ${maxWorkspaceDocuments} files. ${result.skipped} not added.`);
+    setStatusMessage(changes.join(" "));
+  }
+
   async function handlePickDocuments() {
     if (!canInspect) return;
     setStatusMessage("");
@@ -112,12 +93,7 @@ export default function App() {
         return;
       }
 
-      const currentQueue = queueRef.current;
-      const mergeSummary = summarizeQueueMerge(currentQueue, picked);
-      const nextQueue = mergeInspectedDocuments(currentQueue, picked);
-      setQueue(nextQueue);
-      setSelectedDocumentId(picked[0].path);
-      setStatusMessage(formatQueueMergeMessage(mergeSummary.added, mergeSummary.updated, "the file picker"));
+      stageFiles(picked);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the selected documents."));
     }
@@ -315,6 +291,10 @@ export default function App() {
         return;
       }
 
+      if (droppedPaths.length > maxWorkspaceDocuments) {
+        setStatusMessage(`Drop no more than ${maxWorkspaceDocuments} files at a time.`);
+        return;
+      }
       const inspected = await inspect(droppedPaths);
       if (!inspected) return;
 
@@ -323,12 +303,7 @@ export default function App() {
         return;
       }
 
-      const currentQueue = queueRef.current;
-      const mergeSummary = summarizeQueueMerge(currentQueue, inspected);
-      const nextQueue = mergeInspectedDocuments(currentQueue, inspected);
-      setQueue(nextQueue);
-      setSelectedDocumentId(inspected[0].path);
-      setStatusMessage(formatQueueMergeMessage(mergeSummary.added, mergeSummary.updated, "drag and drop"));
+      stageFiles(inspected);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the dropped documents."));
     }

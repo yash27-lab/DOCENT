@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
-import { inspectionBatchSize } from "../shared/limits";
+import { inspectionBatchSize, maxWorkspaceDocuments } from "../shared/limits";
 import { createWorkspaceStore } from "./workspace-store";
 import type {
   DocumentInspection,
@@ -41,7 +41,6 @@ let mainWindow: BrowserWindow | null = null;
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const previewPages = 2;
 const previewCharacters = 5000;
-const maxWorkspaceDocuments = 200;
 const maxPdfParseBytes = 15 * 1024 * 1024;
 const maxCsvExportBytes = 5 * 1024 * 1024;
 const supportedDocumentExtensions = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "CSV", "PNG", "JPG", "JPEG", "TIF", "TIFF"]);
@@ -323,7 +322,7 @@ async function hashFile(filePath: string) {
   });
 }
 
-function sanitizeInspectablePaths(input: unknown) {
+function sanitizeInspectablePaths(input: unknown, limit = inspectionBatchSize) {
   if (!Array.isArray(input)) {
     return [];
   }
@@ -346,7 +345,7 @@ function sanitizeInspectablePaths(input: unknown) {
 
     uniquePaths.add(trimmed);
 
-    if (uniquePaths.size >= inspectionBatchSize) {
+    if (uniquePaths.size >= limit) {
       break;
     }
   }
@@ -365,7 +364,7 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
   }
 
   return {
-    id: asString(value.id, filePath, 400),
+    id: filePath,
     name: asString(value.name, path.basename(filePath), 240),
     path: filePath,
     extension: getExtension(filePath),
@@ -396,12 +395,15 @@ function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
     return null;
   }
 
-  const documents = Array.isArray(input.documents)
-    ? input.documents
-        .map((document) => sanitizeWorkspaceDocument(document))
-        .filter((document): document is WorkspaceDocument => document !== null)
-        .slice(0, maxWorkspaceDocuments)
-    : [];
+  if (input.documents.length > maxWorkspaceDocuments) return null;
+  const documents: WorkspaceDocument[] = [];
+  const paths = new Set<string>();
+  for (const raw of input.documents) {
+    const document = sanitizeWorkspaceDocument(raw);
+    if (!document || paths.has(document.path)) return null;
+    paths.add(document.path);
+    documents.push(document);
+  }
 
   return {
     version: 1,
@@ -809,7 +811,10 @@ ipcMain.handle("documents:pick", async () => {
     return [];
   }
 
-  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths)));
+  if (result.filePaths.length > maxWorkspaceDocuments) {
+    throw new Error(`Select no more than ${maxWorkspaceDocuments} files at a time.`);
+  }
+  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments)));
 });
 
 ipcMain.handle("documents:inspect", async (_event, filePaths: unknown) =>
