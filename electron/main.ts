@@ -1,10 +1,11 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } from "electron";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
 import { inspectionBatchSize } from "../shared/limits";
+import { createWorkspaceStore } from "./workspace-store";
 import type {
   DocumentInspection,
   InspectionProgress,
@@ -391,7 +392,7 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
 }
 
 function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
-  if (!isRecord(input)) {
+  if (!isRecord(input) || input.version !== 1 || !Array.isArray(input.documents)) {
     return null;
   }
 
@@ -410,30 +411,7 @@ function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
   };
 }
 
-async function readWorkspaceState() {
-  try {
-    const raw = await readFile(getWorkspaceStatePath(), "utf8");
-    return sanitizeWorkspaceState(JSON.parse(raw));
-  } catch (error) {
-    const nodeError = error as NodeJS.ErrnoException;
-    if (nodeError.code === "ENOENT") {
-      return null;
-    }
-
-    return null;
-  }
-}
-
-async function writeWorkspaceState(state: WorkspaceState) {
-  const workspaceStatePath = getWorkspaceStatePath();
-  const temporaryPath = `${workspaceStatePath}.tmp`;
-  await mkdir(path.dirname(workspaceStatePath), { recursive: true });
-
-  // Write to a sibling file first so a crash mid-write cannot corrupt the
-  // only copy of the operator's workspace.
-  await writeFile(temporaryPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-  await rename(temporaryPath, workspaceStatePath);
-}
+const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
 
 async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number): Promise<DocumentInspection> {
   const fileStats = await stat(filePath);
@@ -911,7 +889,7 @@ ipcMain.handle("documents:export-csv", async (_event, csv: unknown) => {
   };
 });
 
-ipcMain.handle("workspace:load", async () => readWorkspaceState());
+ipcMain.handle("workspace:load", async () => workspaceStore.load());
 
 ipcMain.handle("workspace:save", async (_event, state: unknown) => {
   const sanitized = sanitizeWorkspaceState(state);
@@ -919,6 +897,6 @@ ipcMain.handle("workspace:save", async (_event, state: unknown) => {
     return false;
   }
 
-  await writeWorkspaceState(sanitized);
+  await workspaceStore.save(sanitized);
   return true;
 });

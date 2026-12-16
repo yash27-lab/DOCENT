@@ -336,6 +336,10 @@ export default function App() {
       }
 
       setWorkspaceReady(true);
+    }).catch(() => {
+      if (!cancelled) {
+        setStatusMessage("Could not open the saved workspace. Its contents have not been changed.");
+      }
     });
 
     return () => {
@@ -374,7 +378,9 @@ export default function App() {
     }
 
     const timer = window.setTimeout(() => {
-      void window.docent.saveWorkspace(buildWorkspaceState(queue, filterValue));
+      void window.docent.saveWorkspace(buildWorkspaceState(queue, filterValue)).then((saved) => {
+        if (!saved) setStatusMessage("Could not save the workspace.");
+      }).catch(() => setStatusMessage("Could not save the workspace."));
     }, 250);
 
     return () => {
