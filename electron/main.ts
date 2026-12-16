@@ -694,9 +694,9 @@ async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1540,
     height: 980,
-    minWidth: 1180,
-    minHeight: 760,
-    backgroundColor: "#f1f4f8",
+    minWidth: 640,
+    minHeight: 560,
+    backgroundColor: "#f4f5f5",
     title: "DOCENT",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     webPreferences: {
