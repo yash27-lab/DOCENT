@@ -9,6 +9,7 @@ import type {
 } from "../shared/contracts";
 import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
+import { reviewFilterOptions, visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
 import {
   analystNotes,
   betterProductMoves,
@@ -22,11 +23,6 @@ import {
 
 type View = "operations" | "workflow" | "security" | "market";
 type QueueItem = WorkspaceDocument;
-type ReviewFilter = "All" | ReviewStatus;
-type QueueSortOrder = "added" | "name" | "size" | "pages";
-
-const reviewFilterOptions: ReviewFilter[] = ["All", "Pending", "Needs review", "Approved", "Rejected"];
-
 function formatBytes(value: number) {
   if (value < 1024) {
     return `${value} B`;
@@ -62,58 +58,6 @@ function formatDuration(value: number | null) {
   }
 
   return `${(value / 1000).toFixed(2)} s`;
-}
-
-function buildSearchText(item: QueueItem) {
-  return [
-    item.name,
-    item.extension,
-    item.path,
-    item.parser,
-    item.note,
-    item.ocr.status,
-    item.ocr.source ?? "",
-    item.ocr.engine ?? "",
-    item.ocr.note,
-    item.ocr.textPreview,
-    item.previewText,
-    item.metadata.title,
-    item.metadata.author,
-    item.metadata.creator,
-    item.metadata.producer,
-    item.metadata.subject,
-    item.analysis.documentClass,
-    item.analysis.sensitivity,
-    item.analysis.summary,
-    item.analysis.signals.join(" "),
-    item.extraction.template ?? "",
-    item.extraction.summary,
-    item.extraction.fields.map((field) => `${field.label} ${field.value} ${field.status} ${field.validation}`).join(" "),
-    item.pii.riskLevel,
-    item.pii.findings.map((finding) => finding.category).join(" "),
-    item.review.status,
-    item.review.notes
-  ]
-    .join(" ")
-    .toLowerCase();
-}
-
-function sortQueueItems(items: QueueItem[], order: QueueSortOrder) {
-  if (order === "added") {
-    return items;
-  }
-
-  const sorted = [...items];
-
-  if (order === "name") {
-    sorted.sort((a, b) => a.name.localeCompare(b.name));
-  } else if (order === "size") {
-    sorted.sort((a, b) => b.fileSizeBytes - a.fileSizeBytes);
-  } else {
-    sorted.sort((a, b) => (b.pageCount ?? 0) - (a.pageCount ?? 0));
-  }
-
-  return sorted;
 }
 
 function escapeCsvValue(value: string | number | null) {
@@ -283,7 +227,6 @@ export default function App() {
   const dragDepthRef = useRef(0);
   const queueRef = useRef(queue);
 
-  const normalizedFilter = filterValue.trim().toLowerCase();
   const duplicateFingerprintCounts = useMemo(
     () =>
       queue.reduce((counts, item) => {
@@ -292,15 +235,10 @@ export default function App() {
       }, new Map<string, number>()),
     [queue]
   );
-  const filteredQueue = useMemo(() => {
-    const matched = queue.filter(
-      (item) =>
-        (reviewFilter === "All" || item.review.status === reviewFilter) &&
-        buildSearchText(item).includes(normalizedFilter)
-    );
-
-    return sortQueueItems(matched, sortOrder);
-  }, [queue, normalizedFilter, reviewFilter, sortOrder]);
+  const filteredQueue = useMemo(
+    () => visibleDocuments(queue, filterValue, reviewFilter, sortOrder),
+    [queue, filterValue, reviewFilter, sortOrder]
+  );
   const reviewFilterCounts = useMemo(() => {
     const counts = new Map<ReviewFilter, number>([["All", queue.length]]);
 
