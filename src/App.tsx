@@ -8,7 +8,7 @@ import type {
   WorkspaceDocument,
   WorkspaceState
 } from "../shared/contracts";
-import { inspectInBatches } from "./workspace/intake";
+import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
 import {
   analystNotes,
   betterProductMoves,
@@ -22,7 +22,6 @@ import {
 
 type View = "operations" | "workflow" | "security" | "market";
 type QueueItem = WorkspaceDocument;
-type DroppedFile = File & { path?: string };
 type ReviewFilter = "All" | ReviewStatus;
 type QueueSortOrder = "added" | "name" | "size" | "pages";
 
@@ -236,36 +235,6 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 function dragPayloadHasFiles(event: DragEvent<HTMLElement>) {
   return Array.from(event.dataTransfer.types).includes("Files");
-}
-
-function getDroppedPathFromUri(rawUri: string) {
-  try {
-    const parsed = new URL(rawUri);
-    if (parsed.protocol !== "file:") {
-      return null;
-    }
-
-    const decodedPath = decodeURIComponent(parsed.pathname);
-    return /^\/[A-Za-z]:/.test(decodedPath) ? decodedPath.slice(1) : decodedPath;
-  } catch {
-    return null;
-  }
-}
-
-function extractDroppedPaths(dataTransfer: DataTransfer) {
-  const filePaths = Array.from(dataTransfer.files)
-    .map((file) => (file as DroppedFile).path ?? "")
-    .filter((filePath) => filePath.length > 0);
-
-  const uriList = dataTransfer.getData("text/uri-list");
-  const uriPaths = uriList
-    .split("\n")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0 && !entry.startsWith("#"))
-    .map(getDroppedPathFromUri)
-    .filter((filePath): filePath is string => Boolean(filePath));
-
-  return Array.from(new Set([...filePaths, ...uriPaths]));
 }
 
 function buildWorkspaceState(queue: QueueItem[], filterValue: string): WorkspaceState {
@@ -689,14 +658,14 @@ export default function App() {
     setInspectionProgress(null);
 
     try {
-      const droppedPaths = extractDroppedPaths(event.dataTransfer);
+      const droppedPaths = extractDroppedPaths(event.dataTransfer.files, window.docent.getPathForFile);
 
       if (droppedPaths.length === 0) {
         setStatusMessage("No local file paths were found in the dropped selection.");
         return;
       }
 
-      const inspected = await window.docent.inspectDocuments(droppedPaths);
+      const inspected = await inspectInBatches(droppedPaths, window.docent.inspectDocuments);
 
       if (inspected.length === 0) {
         setStatusMessage("No supported documents were found in the dropped selection.");

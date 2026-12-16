@@ -13,3 +13,8 @@ export async function inspectInBatches<T>(
   }
   return results;
 }
+
+export function extractDroppedPaths<T>(files: ArrayLike<T>, getPath: (file: T) => string): string[] {
+  // Electron resolves native File objects in preload. Web-created files have no path.
+  return [...new Set(Array.from(files, getPath).filter(Boolean))];
+}

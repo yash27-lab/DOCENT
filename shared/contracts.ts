@@ -97,6 +97,7 @@ export interface DocentBridge {
   getMetadata: () => Promise<DocentMetadata>;
   openExternal: (url: string) => Promise<boolean>;
   pickDocuments: () => Promise<DocumentInspection[]>;
+  getPathForFile: (file: File) => string;
   inspectDocuments: (paths: string[]) => Promise<DocumentInspection[]>;
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;
   revealDocument: (path: string) => Promise<boolean>;

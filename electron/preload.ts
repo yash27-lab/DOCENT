@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import type { DocentBridge, InspectionProgress, InspectionReport, WorkspaceState } from "../shared/contracts";
 
@@ -6,6 +6,7 @@ const docent = {
   getMetadata: () => ipcRenderer.invoke("app:get-metadata"),
   openExternal: (url: string) => ipcRenderer.invoke("app:open-external", url),
   pickDocuments: () => ipcRenderer.invoke("documents:pick"),
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   inspectDocuments: (paths: string[]) => ipcRenderer.invoke("documents:inspect", paths),
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, progress: InspectionProgress) => {
