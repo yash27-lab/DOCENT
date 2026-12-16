@@ -9,6 +9,7 @@ import { extractDroppedPaths, inspectInBatches } from "./workspace/intake";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
 import { visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
+import { DocumentPane } from "./workspace/DocumentPane";
 import { buildInspectionReport, buildQueueCsv } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
@@ -24,31 +25,6 @@ import {
 
 type View = "operations" | "workflow" | "security" | "market";
 type QueueItem = WorkspaceDocument;
-function formatDate(value: string | null) {
-  if (!value) {
-    return "Not available";
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return date.toLocaleString();
-}
-
-function formatDuration(value: number | null) {
-  if (value === null) {
-    return "Not available";
-  }
-
-  if (value < 1000) {
-    return `${value} ms`;
-  }
-
-  return `${(value / 1000).toFixed(2)} s`;
-}
-
 function summarizeQueueMerge(currentQueue: QueueItem[], documents: PickedDocument[]) {
   const existingPaths = new Set(currentQueue.map((item) => item.path));
   let added = 0;
@@ -287,7 +263,7 @@ export default function App() {
 
     try {
       const revealed = await window.docent.revealDocument(selectedDocument.path);
-      setStatusMessage(revealed ? "Opened the selected file in Finder." : "Unable to reveal the selected file.");
+      setStatusMessage(revealed ? "Opened the file location." : "Unable to reveal the selected file.");
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to reveal the selected file."));
     }
@@ -656,256 +632,16 @@ export default function App() {
               />
             </article>
 
-            <article className="panel">
-              <div className="panel-label">Document Detail</div>
-              <h3>{selectedDocument ? selectedDocument.name : "No document selected"}</h3>
-              {selectedDocument ? (
-                <div className="stack">
-                  <div className="detail-actions">
-                    <button className="utility-button" onClick={handleRevealSelected} type="button">
-                      Reveal in Finder
-                    </button>
-                    <button className="utility-button utility-button-danger" onClick={handleRemoveSelected} type="button">
-                      Remove from queue
-                    </button>
-                  </div>
-
-                  <div className="review-card">
-                    <span>Review workflow</span>
-                    <div className="review-grid">
-                      <label className="review-field">
-                        <span>Status</span>
-                        <select
-                          className="review-select"
-                          onChange={(event) => handleReviewStatusChange(event.target.value as ReviewStatus)}
-                          value={selectedDocument.review.status}
-                        >
-                          <option value="Pending">Pending</option>
-                          <option value="Needs review">Needs review</option>
-                          <option value="Approved">Approved</option>
-                          <option value="Rejected">Rejected</option>
-                        </select>
-                      </label>
-                      <div className="review-field">
-                        <span>Reviewed</span>
-                        <strong>{formatDate(selectedDocument.review.reviewedAt)}</strong>
-                      </div>
-                    </div>
-                    <label className="review-notes">
-                      <span>Operator notes</span>
-                      <textarea
-                        onChange={(event) => handleReviewNotesChange(event.target.value)}
-                        placeholder="Add review notes, handoff comments, or follow-up actions"
-                        value={selectedDocument.review.notes}
-                      />
-                    </label>
-                  </div>
-
-                  <div className="brief-row">
-                    <strong>Status</strong>
-                    <p>{selectedDocument.note}</p>
-                    {selectedDuplicateCount > 1 ? (
-                      <p className="supporting-note">
-                        This fingerprint appears in {selectedDuplicateCount} staged files. The queue can now flag local duplicates before any downstream handling.
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div className="analysis-card">
-                    <span>OCR trace</span>
-                    <strong>{selectedDocument.ocr.note}</strong>
-                    <div className="analysis-grid">
-                      <div className="detail-item">
-                        <span>OCR status</span>
-                        <strong>{selectedDocument.ocr.status}</strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>OCR source</span>
-                        <strong>{selectedDocument.ocr.source ?? "Not run"}</strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>OCR duration</span>
-                        <strong>{formatDuration(selectedDocument.ocr.durationMs)}</strong>
-                      </div>
-                    </div>
-                    <div className="analysis-grid">
-                      <div className="detail-item">
-                        <span>OCR pages</span>
-                        <strong>
-                          {selectedDocument.ocr.pagesProcessed > 0
-                            ? `${selectedDocument.ocr.pagesProcessed}${selectedDocument.ocr.pageLimit ? ` / ${selectedDocument.ocr.pageLimit}` : ""}`
-                            : "Not used"}
-                        </strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>OCR engine</span>
-                        <strong>{selectedDocument.ocr.engine ?? "Not used"}</strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>OCR confidence</span>
-                        <strong>
-                          {selectedDocument.ocr.confidence !== null ? `${selectedDocument.ocr.confidence}%` : "Not available"}
-                        </strong>
-                      </div>
-                    </div>
-                    <div className="analysis-grid">
-                      <div className="detail-item">
-                        <span>Preprocessing</span>
-                        <strong>{selectedDocument.ocr.preprocessing}</strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>OCR characters</span>
-                        <strong>{selectedDocument.ocr.extractedCharacters || "0"}</strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>Preview pages</span>
-                        <strong>{selectedDocument.previewPages || "0"}</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="analysis-card">
-                    <span>Local intelligence summary</span>
-                    <strong>{selectedDocument.analysis.summary}</strong>
-                    <div className="analysis-grid">
-                      <div className="detail-item">
-                        <span>Document class</span>
-                        <strong>{selectedDocument.analysis.documentClass}</strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>Sensitivity</span>
-                        <strong>{selectedDocument.analysis.sensitivity}</strong>
-                      </div>
-                      <div className="detail-item">
-                        <span>Confidence</span>
-                        <strong>{selectedDocument.analysis.confidence}%</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="analysis-card">
-                    <span>PII exposure</span>
-                    <strong>
-                      {selectedDocument.pii.totalMatches > 0
-                        ? `${selectedDocument.pii.totalMatches} potential identifier(s) detected in locally extracted text.`
-                        : "No personally identifiable information was detected in the locally extracted text."}
-                    </strong>
-                    <div className={`pii-risk pii-risk-${selectedDocument.pii.riskLevel.toLowerCase()}`}>
-                      {selectedDocument.pii.riskLevel} risk
-                    </div>
-                    {selectedDocument.pii.findings.length > 0 ? (
-                      <div className="pii-list">
-                        {selectedDocument.pii.findings.map((finding) => (
-                          <div className="pii-item" key={finding.category}>
-                            <strong>{finding.category}</strong>
-                            <small>
-                              {finding.count} match{finding.count === 1 ? "" : "es"}
-                              {finding.examples.length > 0 ? `  •  ${finding.examples.join(", ")}` : ""}
-                            </small>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {selectedDocument.extraction.template || selectedDocument.extraction.fields.length > 0 ? (
-                    <div className="analysis-card">
-                      <span>Structured extraction</span>
-                      <strong>{selectedDocument.extraction.summary}</strong>
-                      <div className="extraction-template">
-                        <span>Template</span>
-                        <strong>{selectedDocument.extraction.template ?? "Detected schema"}</strong>
-                      </div>
-                      <div className="extraction-list">
-                        {selectedDocument.extraction.fields.map((field) => (
-                          <div className="extraction-item" key={field.key}>
-                            <strong>{field.label}</strong>
-                            <p>{field.value || field.status}</p>
-                            <small>
-                              {field.status}  •  {field.confidence}%
-                            </small>
-                            {field.validation !== "Not checked" ? (
-                              <small
-                                className={
-                                  field.validation === "Valid"
-                                    ? "validation-tag validation-valid"
-                                    : "validation-tag validation-suspect"
-                                }
-                              >
-                                {field.validation === "Valid" ? "Format check passed" : "Format check failed"}
-                              </small>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="detail-grid">
-                    <div className="detail-item">
-                      <span>Path</span>
-                      <strong>{selectedDocument.path}</strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>Modified</span>
-                      <strong>{formatDate(selectedDocument.modifiedAt)}</strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>Fingerprint</span>
-                      <strong className="code-line">{selectedDocument.sha256}</strong>
-                    </div>
-                    <div className="detail-item">
-                      <span>Duplicate Count</span>
-                      <strong>{selectedDuplicateCount}</strong>
-                    </div>
-                  </div>
-
-                  {selectedDocument.analysis.signals.length > 0 ? (
-                    <div className="detail-item">
-                      <span>Detected signals</span>
-                      <ul className="signal-list">
-                        {selectedDocument.analysis.signals.map((signal) => (
-                          <li key={signal}>{signal}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-
-                  <div className="metadata-grid">
-                    {[
-                      ["Title", selectedDocument.metadata.title],
-                      ["Author", selectedDocument.metadata.author],
-                      ["Creator", selectedDocument.metadata.creator],
-                      ["Producer", selectedDocument.metadata.producer],
-                      ["Subject", selectedDocument.metadata.subject]
-                    ].map(([label, value]) => (
-                      <div className="detail-item" key={label}>
-                        <span>{label}</span>
-                        <strong>{value || "Not available"}</strong>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="preview-card">
-                    <span>Extracted preview</span>
-                    <pre>{selectedDocument.previewText || "No local text preview available for this file type."}</pre>
-                  </div>
-
-                  {selectedDocument.ocr.textPreview && selectedDocument.ocr.textPreview !== selectedDocument.previewText ? (
-                    <div className="preview-card">
-                      <span>OCR preview</span>
-                      <pre>{selectedDocument.ocr.textPreview}</pre>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="lead">
-                  {queue.length === 0
-                    ? "Select documents to inspect them locally. PDFs, PNGs, and JPEGs will show extracted text, multi-page OCR trace detail, review controls, and structured extraction where available."
-                    : "Select a visible document from the filtered queue to inspect its metadata, review state, and extraction detail."}
-                </p>
-              )}
-            </article>
+            <DocumentPane
+              key={selectedDocument?.id ?? "empty"}
+              document={selectedDocument}
+              duplicateCount={selectedDuplicateCount}
+              busy={isRunning}
+              onReviewStatus={handleReviewStatusChange}
+              onNotes={handleReviewNotesChange}
+              onReveal={handleRevealSelected}
+              onRemove={handleRemoveSelected}
+            />
           </section>
         )}
 

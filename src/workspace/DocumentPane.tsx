@@ -1,0 +1,215 @@
+import { useState } from "react";
+import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
+import { reviewFilterOptions } from "./query";
+
+const panes = ["Review", "Extracted text", "File details"] as const;
+type Pane = (typeof panes)[number];
+
+type DetailProps = {
+  document: WorkspaceDocument | null;
+  duplicateCount: number;
+  busy: boolean;
+  onReviewStatus: (status: ReviewStatus) => void;
+  onNotes: (notes: string) => void;
+  onReveal: () => void;
+  onRemove: () => void;
+};
+
+function localDate(value: string | null) {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? "Not recorded" : date.toLocaleString();
+}
+
+function Facts({ values }: { values: [string, string | number | null][] }) {
+  return (
+    <dl className="facts">
+      {values.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value !== null && value !== "" ? value : "Not available"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function IdentifierFindings({ document }: { document: WorkspaceDocument }) {
+  const { pii } = document;
+  const hasText = Boolean(document.previewText.trim() || document.ocr.textPreview.trim() || document.extractedCharacters);
+  return (
+    <section className="review-section">
+      <h4>Personal and payment identifiers</h4>
+      {pii.findings.length > 0 ? (
+        <>
+          <p>{pii.totalMatches} possible {pii.totalMatches === 1 ? "match" : "matches"} · {pii.riskLevel} risk</p>
+          <ul className="finding-list">
+            {pii.findings.map((finding) => (
+              <li key={finding.category}>
+                <strong>{finding.category}</strong>
+                <span>{finding.count}{finding.examples.length > 0 ? ` · ${finding.examples.join(", ")}` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : <p>{hasText ? "No matching identifiers in the text DOCENT read." : "No readable text to check."}</p>}
+    </section>
+  );
+}
+
+function ExtractedFields({ document }: { document: WorkspaceDocument }) {
+  const { extraction } = document;
+  return (
+    <section className="review-section">
+      <h4>Extracted fields</h4>
+      {!extraction.template && extraction.fields.length === 0 ? <p>No form template matched.</p> : (
+        <>
+          {extraction.template && <p>{extraction.template} · Check values against the original.</p>}
+          <dl className="field-list">
+            {extraction.fields.map((field) => (
+              <div key={field.key}>
+                <dt>{field.label}</dt>
+                <dd>
+                  <span>{field.value || field.status}</span>
+                  {field.validation === "Suspect" && <small className="warning-text">Check this format</small>}
+                  {field.validation === "Valid" && <small>Format matches</small>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+    </section>
+  );
+}
+
+function FileFacts({ document, duplicateCount }: { document: WorkspaceDocument; duplicateCount: number }) {
+  const { metadata, ocr } = document;
+  return (
+    <>
+      <section className="review-section">
+        <h4>File</h4>
+        <Facts values={[
+          ["Path", document.path], ["Modified", localDate(document.modifiedAt)], ["SHA-256", document.sha256],
+          ["Pages", document.pageCount], ["Parser", document.parser], ["Duplicate files", Math.max(0, duplicateCount - 1)]
+        ]} />
+      </section>
+      <section className="review-section">
+        <h4>Metadata</h4>
+        <Facts values={[
+          ["Title", metadata.title], ["Author", metadata.author], ["Creator", metadata.creator],
+          ["Producer", metadata.producer], ["Subject", metadata.subject]
+        ]} />
+      </section>
+      <section className="review-section">
+        <h4>OCR</h4>
+        <p>{ocr.note || "OCR did not run."}</p>
+        <Facts values={[
+          ["Status", ocr.status], ["Source", ocr.source], ["Engine", ocr.engine],
+          ["Confidence", ocr.confidence === null ? null : `${ocr.confidence}%`],
+          ["Pages read", ocr.pageLimit === null ? ocr.pagesProcessed : `${ocr.pagesProcessed} of ${ocr.pageLimit}`],
+          ["Scan cleanup", ocr.preprocessing], ["Duration", ocr.durationMs === null ? null : `${ocr.durationMs} ms`],
+          ["Characters read", ocr.extractedCharacters]
+        ]} />
+      </section>
+      {document.analysis.signals.length > 0 && (
+        <section className="review-section">
+          <h4>Classification signals</h4>
+          <ul className="signal-list">{document.analysis.signals.map((item) => <li key={item}>{item}</li>)}</ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onReveal, onRemove }: DetailProps) {
+  const [pane, setPane] = useState<Pane>("Review");
+  if (!document) {
+    return (
+      <article className="panel detail-panel detail-empty" aria-labelledby="detail-title">
+        <h3 id="detail-title">File review</h3>
+        <p>Select a document to see its review status, extracted fields, and text.</p>
+      </article>
+    );
+  }
+
+  const ocrPreview = document.ocr.textPreview.trim();
+  const preview = document.previewText.trim();
+  return (
+    <article className="panel detail-panel" aria-labelledby="detail-title">
+      <header className="detail-header">
+        <div>
+          <h3 id="detail-title">{document.name}</h3>
+          <p>{document.status} · {document.analysis.sensitivity} sensitivity</p>
+        </div>
+        <div className="detail-actions">
+          <button className="utility-button" type="button" onClick={onReveal}>Show in folder</button>
+          <button className="utility-button utility-button-danger" type="button" disabled={busy} onClick={onRemove}>Remove</button>
+        </div>
+      </header>
+      <div className="detail-tabs" role="group" aria-label="File review views">
+        {panes.map((item) => (
+          <button type="button" key={item} aria-pressed={item === pane} onClick={() => setPane(item)}>{item}</button>
+        ))}
+      </div>
+
+      {pane === "Review" && (
+        <div className="detail-body">
+          <section className="review-section">
+            <h4>Review decision</h4>
+            {document.note && <p>{document.note}</p>}
+            <div className="review-grid">
+              <label className="review-field">
+                <span>Status</span>
+                <select value={document.review.status} disabled={busy} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
+                  {reviewFilterOptions.slice(1).map((status) => (
+                    <option key={status} disabled={status === "Approved" && document.status === "Error"}>{status}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="review-field">
+                <span>Last decision</span>
+                <strong>{localDate(document.review.reviewedAt)}</strong>
+              </div>
+            </div>
+            <label className="review-notes">
+              <span>Review notes</span>
+              <textarea rows={3} maxLength={5000} disabled={busy} value={document.review.notes}
+                placeholder="What did you check?" onChange={(event) => onNotes(event.target.value)} />
+            </label>
+          </section>
+          <section className="review-section">
+            <h4>Classification</h4>
+            <Facts values={[
+              ["Document type", document.analysis.documentClass],
+              ["Sensitivity", document.analysis.sensitivity],
+              ["Confidence", document.analysis.confidence > 0 ? `${document.analysis.confidence}%` : null]
+            ]} />
+          </section>
+          <IdentifierFindings document={document} />
+          <ExtractedFields document={document} />
+        </div>
+      )}
+
+      {pane === "Extracted text" && (
+        <div className="detail-body">
+          <section className="review-section">
+            <h4>Text preview</h4>
+            <p>A preview can omit pages or misread a scan. Check the original file before relying on it.</p>
+            {preview ? <pre className="text-preview">{preview}</pre> : <p>No text preview for this file.</p>}
+          </section>
+          {ocrPreview && ocrPreview !== preview && (
+            <section className="review-section">
+              <h4>OCR preview</h4>
+              <pre className="text-preview">{ocrPreview}</pre>
+            </section>
+          )}
+        </div>
+      )}
+
+      {pane === "File details" && (
+        <div className="detail-body"><FileFacts document={document} duplicateCount={duplicateCount} /></div>
+      )}
+    </article>
+  );
+}
