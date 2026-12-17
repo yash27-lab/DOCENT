@@ -4,6 +4,7 @@ import { reviewFilterOptions } from "./query";
 import { canApprove } from "./review";
 import { maxReviewNotesLength } from "../../shared/limits";
 import { FieldReview } from "./FieldReview";
+import { canOpenSourceExtension } from "../../shared/document-types";
 
 const panes = ["Review", "Extracted text", "File details"] as const;
 type Pane = (typeof panes)[number];
@@ -15,6 +16,7 @@ type DetailProps = {
   onReviewStatus: (status: ReviewStatus) => void;
   onNotes: (notes: string) => void;
   onCorrection: (fieldKey: string, value: string | null) => void;
+  onOpenSource: () => void;
   onReveal: () => void;
   onRemove: () => void;
 };
@@ -107,7 +109,7 @@ const recheckMessages: Record<ReviewReason, string> = {
   "Extraction changed": "The inspection results changed. Edits that no longer match were removed."
 };
 
-export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onReveal, onRemove }: DetailProps) {
+export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onOpenSource, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
   if (!document) {
     return (
@@ -128,6 +130,8 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
           <p>{document.status} · {document.analysis.sensitivity} sensitivity</p>
         </div>
         <div className="detail-actions">
+          {canOpenSourceExtension(document.extension) && <button className="utility-button" type="button"
+            disabled={busy} onClick={onOpenSource}>Open source</button>}
           <button className="utility-button" type="button" onClick={onReveal}>Show in folder</button>
           <button className="utility-button utility-button-danger" type="button" disabled={busy} onClick={onRemove}>Remove</button>
         </div>

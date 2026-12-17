@@ -154,6 +154,16 @@ export default function App() {
     }
   }
 
+  async function handleOpenSource() {
+    if (!selectedDocument) return;
+    try {
+      const opened = await window.docent.openSource(selectedDocument.path);
+      setStatusMessage(opened ? "Opened the original file." : "Could not open the original file. Check its location.");
+    } catch (error) {
+      setStatusMessage(getErrorMessage(error, "Could not open the original file."));
+    }
+  }
+
   function handleRemoveSelected() {
     if (!selectedDocument) {
       return;
@@ -371,7 +381,7 @@ export default function App() {
           <DocumentPane key={selectedDocument?.id ?? "empty"} document={selectedDocument} duplicateCount={selectedDuplicateCount}
             busy={!canInspect} onReviewStatus={handleReviewStatusChange} onNotes={handleReviewNotesChange}
             onCorrection={handleFieldCorrection}
-            onReveal={handleRevealSelected} onRemove={handleRemoveSelected} />
+            onOpenSource={handleOpenSource} onReveal={handleRevealSelected} onRemove={handleRemoveSelected} />
         </section>
       </main>
     </div>

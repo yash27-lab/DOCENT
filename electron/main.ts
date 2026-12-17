@@ -5,7 +5,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
 import { inspectionBatchSize, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
-import { getExtension, supportedDocumentExtensions } from "./document-paths";
+import { existingDocumentPath, existingPreviewPath, getExtension, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import type {
@@ -573,26 +573,16 @@ ipcMain.handle("documents:inspect", async (_event, filePaths: unknown) =>
 );
 
 ipcMain.handle("documents:reveal", async (_event, filePath: unknown) => {
-  if (typeof filePath !== "string") {
-    return false;
-  }
-
-  const trimmed = filePath.trim();
-  if (!trimmed || !path.isAbsolute(trimmed) || !supportedDocumentExtensions.has(getExtension(trimmed))) {
-    return false;
-  }
-
-  try {
-    const fileStats = await stat(trimmed);
-    if (!fileStats.isFile()) {
-      return false;
-    }
-  } catch {
-    return false;
-  }
-
-  shell.showItemInFolder(trimmed);
+  const file = await existingDocumentPath(filePath);
+  if (!file) return false;
+  shell.showItemInFolder(file);
   return true;
+});
+
+ipcMain.handle("documents:open-source", async (_event, filePath: unknown) => {
+  const file = await existingPreviewPath(filePath);
+  if (!file) return false;
+  return (await shell.openPath(file)) === "";
 });
 
 ipcMain.handle("documents:export-report", async (_event, report: InspectionReport) => {

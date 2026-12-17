@@ -20,6 +20,7 @@ const docent = {
     };
   },
   revealDocument: (path: string) => ipcRenderer.invoke("documents:reveal", path),
+  openSource: (path: string) => ipcRenderer.invoke("documents:open-source", path),
   exportReport: (report: InspectionReport) => ipcRenderer.invoke("documents:export-report", report),
   exportCsv: (csv: string, kind: CsvExportKind = "queue") => ipcRenderer.invoke("documents:export-csv", csv, kind),
   loadWorkspace: () => ipcRenderer.invoke("workspace:load"),

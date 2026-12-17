@@ -215,7 +215,7 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .empty-state p, .detail-empty p { margin: 5px 0 9px; font-size: 0.88rem; }
 
 .detail-header { padding: 14px 16px 10px; }
-.detail-actions { flex: none; }
+.detail-actions { flex: 0 1 auto; justify-content: flex-end; }
 .detail-tabs { display: flex; gap: 5px; padding: 0 16px; border-bottom: 1px solid var(--edge); }
 .detail-tabs button {
   padding: 8px 7px;
