@@ -296,3 +296,7 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .review-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 5px; }
 .review-section-heading h4 { margin: 0; }
 .review-section-heading .utility-button { padding: 5px 8px; }
+
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.save-label { font-size: 0.78rem; color: var(--muted); }
+.save-label[data-unsaved="true"] { color: #713b19; }

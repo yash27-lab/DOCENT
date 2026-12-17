@@ -38,3 +38,15 @@ test("a bad workspace is reported without rewriting the existing file", async (c
     assert.equal(await readFile(file, "utf8"), contents);
   }
 });
+
+test("a failed save does not block future successful saves", async (context) => {
+  const { dir, file } = await fixture(context);
+  const obstruction = join(dir, "not-a-directory");
+  await writeFile(obstruction, "synthetic");
+  let destination = join(obstruction, "queue.json");
+  const store = createWorkspaceStore(() => destination, (value) => value as WorkspaceState);
+  await assert.rejects(store.save(state("first")));
+  destination = file;
+  await store.save(state("recovered"));
+  assert.deepEqual(await store.load(), state("recovered"));
+});

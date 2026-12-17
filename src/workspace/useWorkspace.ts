@@ -11,7 +11,10 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
   const [saveFailed, setSaveFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saveAttempt, setSaveAttempt] = useState(0);
-  const saved = useRef<WorkspaceData>(emptyWorkspace);
+  const [saved, setSaved] = useState<WorkspaceData>(emptyWorkspace);
+  const [hasStoredSnapshot, setHasStoredSnapshot] = useState(false);
+  const lastSaveAttempt = useRef(0);
+  const dirty = phase === "ready" && data !== saved;
 
   useEffect(() => {
     if (!bridge) {
@@ -26,7 +29,9 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
       const restored = workspace
         ? { queue: workspace.documents, filterValue: workspace.filterValue, view: workspace.view ?? defaultWorkspaceView }
         : emptyWorkspace;
-      saved.current = restored;
+      setSaved(restored);
+      setHasStoredSnapshot(workspace !== null);
+      setSaveFailed(false);
       setData(restored);
       setPhase("ready");
     }).catch(() => {
@@ -36,7 +41,10 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
   }, [bridge, loadAttempt]);
 
   useEffect(() => {
-    if (!bridge || phase !== "ready" || data === saved.current) return;
+    if (!bridge || !dirty) return;
+
+    const immediate = lastSaveAttempt.current !== saveAttempt;
+    lastSaveAttempt.current = saveAttempt;
 
     let active = true;
     const timeout = window.setTimeout(() => {
@@ -48,17 +56,30 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
         savedAt: new Date().toISOString()
       }).then((result) => {
         if (!active) return;
-        if (result) saved.current = data;
+        if (result) {
+          setSaved(data);
+          setHasStoredSnapshot(true);
+        }
         setSaveFailed(!result);
       }).catch(() => {
         if (active) setSaveFailed(true);
       });
-    }, 250);
+    }, immediate ? 0 : 250);
     return () => {
       active = false;
       window.clearTimeout(timeout);
     };
-  }, [bridge, data, phase, saveAttempt]);
+  }, [bridge, data, dirty, saveAttempt]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const preventUnsavedClose = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", preventUnsavedClose);
+    return () => window.removeEventListener("beforeunload", preventUnsavedClose);
+  }, [dirty]);
 
   const setQueue = useCallback((change: SetStateAction<WorkspaceDocument[]>) => {
     setData((current) => {
@@ -78,6 +99,11 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
     setData((current) => value === current.view[key] ? current : { ...current, view: { ...current.view, [key]: value } });
   }, []);
 
+  function saveNow() {
+    setSaveFailed(false);
+    setSaveAttempt((attempt) => attempt + 1);
+  }
+
   return {
     ...data,
     ...data.view,
@@ -88,6 +114,12 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
     setSelectedDocumentId: (value: WorkspaceView["selectedDocumentId"]) => setView("selectedDocumentId", value),
     ready: phase === "ready",
     loading: phase === "loading",
+    dirty,
+    saveFailed,
+    saveLabel: phase !== "ready" ? "" : dirty
+      ? saveFailed ? "Unsaved changes" : "Saving changes…"
+      : hasStoredSnapshot ? "Saved on this device" : "Queue ready",
+    saveNow,
     issue: !bridge
       ? "Open DOCENT in the desktop app."
       : phase === "failed"
@@ -95,6 +127,6 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
         : saveFailed
           ? "Could not save the latest changes."
           : null,
-    retry: () => phase === "failed" ? setLoadAttempt((attempt) => attempt + 1) : setSaveAttempt((attempt) => attempt + 1)
+    retry: () => phase === "failed" ? setLoadAttempt((attempt) => attempt + 1) : saveNow()
   };
 }

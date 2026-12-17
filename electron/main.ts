@@ -478,6 +478,20 @@ async function createWindow() {
     }
   });
 
+  const closingWindow = mainWindow;
+  closingWindow.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(closingWindow, {
+      type: "warning",
+      title: "Unsaved changes",
+      message: "DOCENT has unsaved changes.",
+      detail: "Keep the app open to finish saving or try again. Closing without saving can discard recent edits.",
+      buttons: ["Keep open", "Close without saving"],
+      defaultId: 0,
+      cancelId: 0
+    });
+    if (choice === 1) event.preventDefault();
+  });
+
   mainWindow.webContents.on("console-message", (_event, level, message, line, sourceId) => {
     console.log(`[renderer:${level}] ${message} (${sourceId}:${line})`);
   });

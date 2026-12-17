@@ -40,7 +40,8 @@ export default function App() {
   const {
     queue, setQueue, filterValue, setFilterValue,
     selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder,
-    ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry
+    ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry,
+    dirty, saveFailed, saveLabel, saveNow
   } = useWorkspace(window.docent);
   const [confirmClear, setConfirmClear] = useState(false);
   const { busy: isRunning, progress: inspectionProgress, pick, inspect } = useInspection(window.docent);
@@ -301,14 +302,18 @@ export default function App() {
           <span className="brand-mark" aria-hidden="true">D</span>
           <h1>DOCENT</h1>
         </div>
-        <details className="menu help-menu">
+        <div className="header-actions">
+          {saveLabel && <span className="save-label" role="status" data-unsaved={dirty}>{saveLabel}</span>}
+          {dirty && !saveFailed && <button className="utility-button" type="button" onClick={saveNow}>Save now</button>}
+          <details className="menu help-menu">
           <summary>About</summary>
           <div className="menu-card">
             <p>DOCENT reads PDFs, PNGs, and JPEGs on this device. Other supported files show file details only.</p>
             <p>The first OCR run may download English language data. It does not send the file being read.</p>
             <p>The app saves previews, review decisions, and notes on this device. Exports are separate copies.</p>
           </div>
-        </details>
+          </details>
+        </div>
       </header>
 
       <main className="workspace">
