@@ -1,8 +1,8 @@
-import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
+import type { WorkspaceDocument } from "../../shared/contracts";
+import { activeCorrections } from "../../shared/field-review";
 
-export const reviewFilterOptions = ["All", "Pending", "Needs review", "Approved", "Rejected"] as const satisfies readonly ("All" | ReviewStatus)[];
-export type ReviewFilter = (typeof reviewFilterOptions)[number];
-export type QueueSortOrder = "added" | "name" | "size" | "pages";
+import { isAwaitingReview, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
+export { reviewFilterOptions, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
 
 const fileNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -11,6 +11,7 @@ function normalizeSearch(value: string) {
 }
 
 function buildSearchText(item: WorkspaceDocument) {
+  const corrections = activeCorrections(item);
   return normalizeSearch([
     item.name,
     item.extension,
@@ -38,7 +39,9 @@ function buildSearchText(item: WorkspaceDocument) {
     item.pii.riskLevel,
     item.pii.findings.map((finding) => finding.category).join(" "),
     item.review.status,
-    item.review.notes
+    item.review.notes,
+    corrections.length ? "edited fields" : "",
+    corrections.map((correction) => correction.value).join(" ")
   ]
     .join(" "));
 }
@@ -51,7 +54,11 @@ export function visibleDocuments(
 ) {
   const terms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean);
   const items = queue.filter((document) => {
-    if (reviewFilter !== "All" && document.review.status !== reviewFilter) return false;
+    if (reviewFilter === "Awaiting review") {
+      if (!isAwaitingReview(document.review.status)) return false;
+    } else if (reviewFilter !== "All" && document.review.status !== reviewFilter) {
+      return false;
+    }
     if (terms.length === 0) return true;
     const text = buildSearchText(document);
     return terms.every((term) => text.includes(term));
@@ -60,4 +67,14 @@ export function visibleDocuments(
   if (sort === "size") items.sort((left, right) => right.fileSizeBytes - left.fileSizeBytes);
   if (sort === "pages") items.sort((left, right) => (right.pageCount ?? -1) - (left.pageCount ?? -1));
   return items;
+}
+
+export function nextReviewDocument(documents: readonly WorkspaceDocument[], selectedId: string | null): WorkspaceDocument | null {
+  if (!documents.length) return null;
+  const index = documents.findIndex((document) => document.id === selectedId);
+  for (let distance = 1; distance <= documents.length; distance++) {
+    const candidate = documents[(index + distance) % documents.length];
+    if (candidate.id !== selectedId && isAwaitingReview(candidate.review.status)) return candidate;
+  }
+  return null;
 }

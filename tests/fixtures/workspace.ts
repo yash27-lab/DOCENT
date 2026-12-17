@@ -28,6 +28,22 @@ export function inspection(name: string, changes: Partial<DocumentInspection> = 
   };
 }
 
+export function invoiceFixture(name = "sample-invoice.pdf"): WorkspaceDocument {
+  return workspaceDocument(name, {
+    previewText: "INVOICE Demo reference INV-DEMO Total 45.00",
+    extraction: {
+      template: "Invoice",
+      summary: "Synthetic invoice",
+      fields: [
+        { key: "invoice_number", label: "Invoice number", value: "INV-DEMO", status: "Extracted", validation: "Not checked", confidence: 90 },
+        { key: "total", label: "Total", value: "45.00", status: "Extracted", validation: "Valid", confidence: 90 },
+        { key: "due_date", label: "Due date", value: "", status: "Missing", validation: "Not checked", confidence: 0 }
+      ]
+    },
+    review: { status: "Approved", notes: "Compared with sample.", reviewedAt: "2026-12-17T04:30:00.000Z" }
+  });
+}
+
 export function workspaceDocument(name: string, changes: Partial<WorkspaceDocument> = {}): WorkspaceDocument {
   const document = inspection(name, changes);
   return {

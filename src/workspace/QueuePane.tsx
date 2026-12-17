@@ -2,6 +2,7 @@ import type { KeyboardEvent } from "react";
 import type { WorkspaceDocument } from "../../shared/contracts";
 import { reviewFilterOptions, type QueueSortOrder, type ReviewFilter } from "./query";
 import { countFingerprint } from "./summary";
+import { activeCorrections } from "../../shared/field-review";
 
 interface QueueFiltersProps {
   search: string;
@@ -19,7 +20,7 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
       <div className="panel-toolbar">
         <label className="search-shell">
           <span className="search-label">Search documents</span>
-          <input className="search-input" type="search" maxLength={240} placeholder="Name, text, or notes"
+          <input className="search-input" type="search" maxLength={240} placeholder="Name, text, values, or notes"
             value={search} onChange={(event) => onSearch(event.target.value)} />
         </label>
         <label className="sort-shell">
@@ -92,6 +93,7 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
       {documents.map((document, index) => {
         const selected = document.id === selectedId;
         const canTab = selected || (selectedId === null && index === 0);
+        const correctionCount = activeCorrections(document).length;
         const flags = [
           document.status === "Error" ? "Inspection failed" : null,
           document.analysis.sensitivity === "Restricted" ? "Restricted" : null,
@@ -109,6 +111,7 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
                   {document.pageCount !== null ? ` · ${document.pageCount} page${document.pageCount === 1 ? "" : "s"}` : ""}
                 </small>
                 {flags.length > 0 && <small className="queue-flags">{flags.join(" · ")}</small>}
+                {correctionCount > 0 && <small className="queue-edits">{correctionCount} edited {correctionCount === 1 ? "field" : "fields"}</small>}
               </span>
               <span className="review-status" data-status={document.review.status}>{document.review.status}</span>
             </button>

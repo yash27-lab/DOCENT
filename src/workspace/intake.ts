@@ -1,4 +1,4 @@
-import type { InspectionProgress } from "../../shared/contracts";
+import type { DocumentInspection, InspectionProgress } from "../../shared/contracts";
 import { inspectionBatchSize } from "../../shared/limits";
 
 export async function inspectInBatches<T>(
@@ -22,4 +22,13 @@ export function extractDroppedPaths<T>(files: ArrayLike<T>, getPath: (file: T) =
 
 export function offsetProgress(progress: InspectionProgress, offset: number, total: number): InspectionProgress {
   return { ...progress, currentFileIndex: offset + progress.currentFileIndex, totalFiles: total };
+}
+
+export function describeReinspection(requested: number, results: readonly Pick<DocumentInspection, "status">[]): string {
+  const failed = results.filter((result) => result.status === "Error").length;
+  const missing = Math.max(0, requested - results.length);
+  const parts = [results.length ? `Inspected ${results.length} ${results.length === 1 ? "file" : "files"} again.` : "No inspection results returned."];
+  if (failed > 0) parts.push(`${failed} ${failed === 1 ? "file needs" : "files need"} attention.`);
+  if (missing > 0) parts.push(`${missing} ${missing === 1 ? "file was" : "files were"} not returned.`);
+  return parts.join(" ");
 }

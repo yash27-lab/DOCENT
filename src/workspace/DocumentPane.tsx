@@ -1,6 +1,10 @@
-import { useState } from "react";
-import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
-import { reviewFilterOptions } from "./query";
+import { useRef, useState } from "react";
+import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
+import { reviewStatuses } from "../../shared/review-options";
+import { canApprove } from "./review";
+import { maxReviewNotesLength } from "../../shared/limits";
+import { FieldReview } from "./FieldReview";
+import { canOpenSourceExtension } from "../../shared/document-types";
 
 const panes = ["Review", "Extracted text", "File details"] as const;
 type Pane = (typeof panes)[number];
@@ -11,6 +15,9 @@ type DetailProps = {
   busy: boolean;
   onReviewStatus: (status: ReviewStatus) => void;
   onNotes: (notes: string) => void;
+  onCorrection: (fieldKey: string, value: string | null) => void;
+  onInspect: () => void;
+  onOpenSource: () => void;
   onReveal: () => void;
   onRemove: () => void;
 };
@@ -57,32 +64,6 @@ function IdentifierFindings({ document }: { document: WorkspaceDocument }) {
   );
 }
 
-function ExtractedFields({ document }: { document: WorkspaceDocument }) {
-  const { extraction } = document;
-  return (
-    <section className="review-section">
-      <h4>Extracted fields</h4>
-      {!extraction.template && extraction.fields.length === 0 ? <p>No form template matched.</p> : (
-        <>
-          {extraction.template && <p>{extraction.template} · Check values against the original.</p>}
-          <dl className="field-list">
-            {extraction.fields.map((field) => (
-              <div key={field.key}>
-                <dt>{field.label}</dt>
-                <dd>
-                  <span>{field.value || field.status}</span>
-                  {field.validation === "Suspect" && <small className="warning-text">Check this format</small>}
-                  {field.validation === "Valid" && <small>Format matches</small>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      )}
-    </section>
-  );
-}
-
 function FileFacts({ document, duplicateCount }: { document: WorkspaceDocument; duplicateCount: number }) {
   const { metadata, ocr } = document;
   return (
@@ -122,8 +103,17 @@ function FileFacts({ document, duplicateCount }: { document: WorkspaceDocument; 
   );
 }
 
-export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onReveal, onRemove }: DetailProps) {
+const recheckMessages: Record<ReviewReason, string> = {
+  "Fields edited": "Field values changed. Check them before making a new decision.",
+  "File changed": "The file has changed. Edits for the old version are not carried over.",
+  "Inspection failed": "DOCENT could not verify the file. Inspect it again before approving.",
+  "Extraction changed": "The inspection results changed. Edits that no longer match were removed."
+};
+
+export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onInspect, onOpenSource, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const removeButton = useRef<HTMLButtonElement>(null);
   if (!document) {
     return (
       <article className="panel detail-panel detail-empty" aria-labelledby="detail-title">
@@ -143,10 +133,28 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
           <p>{document.status} · {document.analysis.sensitivity} sensitivity</p>
         </div>
         <div className="detail-actions">
+          {canOpenSourceExtension(document.extension) && <button className="utility-button" type="button"
+            disabled={busy} onClick={onOpenSource}>Open source</button>}
           <button className="utility-button" type="button" onClick={onReveal}>Show in folder</button>
-          <button className="utility-button utility-button-danger" type="button" disabled={busy} onClick={onRemove}>Remove</button>
+          <button className="utility-button utility-button-danger" type="button" ref={removeButton}
+            disabled={busy || confirmRemove} onClick={() => setConfirmRemove(true)}>Remove</button>
         </div>
       </header>
+      {confirmRemove && (
+        <div className="remove-prompt" role="group" aria-label="Confirm file removal">
+          <p>Remove this file and its review notes and edits from the queue? The original file stays where it is.</p>
+          <div className="field-actions">
+            <button className="utility-button" type="button" autoFocus onClick={() => {
+              setConfirmRemove(false);
+              window.requestAnimationFrame(() => removeButton.current?.focus());
+            }}>Cancel</button>
+            <button className="utility-button utility-button-danger" type="button" disabled={busy} onClick={() => {
+              setConfirmRemove(false);
+              onRemove();
+            }}>Remove file</button>
+          </div>
+        </div>
+      )}
       <div className="detail-tabs" role="group" aria-label="File review views">
         {panes.map((item) => (
           <button type="button" key={item} aria-pressed={item === pane} onClick={() => setPane(item)}>{item}</button>
@@ -156,14 +164,18 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
       {pane === "Review" && (
         <div className="detail-body">
           <section className="review-section">
-            <h4>Review decision</h4>
+            <div className="review-section-heading">
+              <h4>Review decision</h4>
+              <button className="utility-button" type="button" disabled={busy} onClick={onInspect}>Inspect this file again</button>
+            </div>
             {document.note && <p>{document.note}</p>}
+            {document.review.recheckReason && <p className="review-reason">{recheckMessages[document.review.recheckReason]}</p>}
             <div className="review-grid">
               <label className="review-field">
                 <span>Status</span>
                 <select value={document.review.status} disabled={busy} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
-                  {reviewFilterOptions.slice(1).map((status) => (
-                    <option key={status} disabled={status === "Approved" && document.status === "Error"}>{status}</option>
+                  {reviewStatuses.map((status) => (
+                    <option key={status} disabled={status === "Approved" && !canApprove(document)}>{status}</option>
                   ))}
                 </select>
               </label>
@@ -174,7 +186,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
             </div>
             <label className="review-notes">
               <span>Review notes</span>
-              <textarea rows={3} maxLength={5000} disabled={busy} value={document.review.notes}
+              <textarea rows={3} maxLength={maxReviewNotesLength} disabled={busy} value={document.review.notes}
                 placeholder="What did you check?" onChange={(event) => onNotes(event.target.value)} />
             </label>
           </section>
@@ -187,7 +199,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
             ]} />
           </section>
           <IdentifierFindings document={document} />
-          <ExtractedFields document={document} />
+          <FieldReview document={document} busy={busy} onCorrection={onCorrection} />
         </div>
       )}
 

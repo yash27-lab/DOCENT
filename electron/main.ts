@@ -4,31 +4,22 @@ import { createReadStream } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
-import { inspectionBatchSize, maxWorkspaceDocuments } from "../shared/limits";
+import { inspectionBatchSize, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
+import { existingDocumentPath, existingPreviewPath, getExtension, supportedDocumentExtensions } from "./document-paths";
+import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import type {
   DocumentInspection,
   InspectionProgress,
-  InspectionReport,
-  ReviewRecord,
-  ReviewStatus,
-  WorkspaceDocument,
-  WorkspaceState
+  InspectionReport
 } from "../shared/contracts";
-import {
-  buildDocumentIntelligence,
-  type DocumentAnalysis,
-  type DocumentMetadata,
-  type PiiScan,
-  type StructuredExtraction
-} from "./document-intelligence";
+import { buildDocumentIntelligence, type DocumentMetadata } from "./document-intelligence";
 import { createEmptyPiiScan } from "./pii-detection";
 import {
   createDefaultOcrResult,
   isDirectImageOcrExtension,
   ocrImageFile,
   ocrPdfPages,
-  sanitizeOcrResult,
   shouldRunPdfOcr,
   shutdownOcrWorker,
   type OcrProgressUpdate
@@ -40,184 +31,8 @@ let mainWindow: BrowserWindow | null = null;
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const previewPages = 2;
-const previewCharacters = 5000;
 const maxPdfParseBytes = 15 * 1024 * 1024;
 const maxCsvExportBytes = 5 * 1024 * 1024;
-const supportedDocumentExtensions = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "CSV", "PNG", "JPG", "JPEG", "TIF", "TIFF"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function asString(value: unknown, fallback = "", maxLength = 2000) {
-  if (typeof value !== "string") {
-    return fallback;
-  }
-
-  return value.slice(0, maxLength);
-}
-
-function asNumber(value: unknown, fallback = 0) {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function asNullableNumber(value: unknown, fallback: number | null = null) {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function asStringArray(value: unknown, maxItems = 16, maxLength = 180) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .filter((entry): entry is string => typeof entry === "string")
-    .slice(0, maxItems)
-    .map((entry) => entry.slice(0, maxLength));
-}
-
-function createDefaultReviewState(): ReviewRecord {
-  return {
-    status: "Pending",
-    notes: "",
-    reviewedAt: null
-  };
-}
-
-function sanitizeReviewStatus(value: unknown): ReviewStatus {
-  if (value === "Approved" || value === "Needs review" || value === "Rejected") {
-    return value;
-  }
-
-  return "Pending";
-}
-
-function sanitizeReviewState(value: unknown): ReviewRecord {
-  if (!isRecord(value)) {
-    return createDefaultReviewState();
-  }
-
-  return {
-    status: sanitizeReviewStatus(value.status),
-    notes: asString(value.notes, "", 5000),
-    reviewedAt: typeof value.reviewedAt === "string" ? value.reviewedAt : null
-  };
-}
-
-function sanitizeMetadata(value: unknown): DocumentMetadata {
-  if (!isRecord(value)) {
-    return {
-      title: "",
-      author: "",
-      creator: "",
-      producer: "",
-      subject: ""
-    };
-  }
-
-  return {
-    title: asString(value.title),
-    author: asString(value.author),
-    creator: asString(value.creator),
-    producer: asString(value.producer),
-    subject: asString(value.subject)
-  };
-}
-
-function sanitizeAnalysis(value: unknown): DocumentAnalysis {
-  if (!isRecord(value)) {
-    return {
-      documentClass: "Unavailable",
-      sensitivity: "Unknown",
-      confidence: 0,
-      summary: "No local analysis was available for this document.",
-      signals: []
-    };
-  }
-
-  const sensitivity =
-    value.sensitivity === "Restricted" || value.sensitivity === "Internal" || value.sensitivity === "Standard"
-      ? value.sensitivity
-      : "Unknown";
-
-  return {
-    documentClass: asString(value.documentClass, "Unavailable", 120),
-    sensitivity,
-    confidence: Math.max(0, Math.min(100, asNumber(value.confidence, 0))),
-    summary: asString(value.summary, "No local analysis was available for this document.", 600),
-    signals: asStringArray(value.signals)
-  };
-}
-
-function sanitizeExtraction(value: unknown): StructuredExtraction {
-  if (!isRecord(value)) {
-    return {
-      template: null,
-      summary: "No structured extraction was available for this document.",
-      fields: []
-    };
-  }
-
-  const fields: StructuredExtraction["fields"] = Array.isArray(value.fields)
-    ? value.fields
-        .filter((entry): entry is Record<string, unknown> => isRecord(entry))
-        .slice(0, 24)
-        .map((field) => ({
-          key: asString(field.key, "field", 80),
-          label: asString(field.label, "Field", 120),
-          value: asString(field.value, "", 200),
-          confidence: Math.max(0, Math.min(100, asNumber(field.confidence, 0))),
-          status: (
-            field.status === "Extracted" || field.status === "Detected label" || field.status === "Missing"
-              ? field.status
-              : "Missing"
-          ) as "Extracted" | "Detected label" | "Missing",
-          validation: (
-            field.validation === "Valid" || field.validation === "Suspect" ? field.validation : "Not checked"
-          ) as "Valid" | "Suspect" | "Not checked"
-        }))
-    : [];
-
-  return {
-    template: typeof value.template === "string" ? value.template.slice(0, 120) : null,
-    summary: asString(value.summary, "No structured extraction was available for this document.", 600),
-    fields
-  };
-}
-
-const piiCategories = new Set([
-  "Social Security number",
-  "Employer identification number",
-  "Credit card number",
-  "Bank routing number",
-  "Email address",
-  "Phone number",
-  "Date of birth"
-]);
-
-function sanitizePiiScan(value: unknown): PiiScan {
-  if (!isRecord(value)) {
-    return createEmptyPiiScan();
-  }
-
-  const findings: PiiScan["findings"] = Array.isArray(value.findings)
-    ? value.findings
-        .filter((entry): entry is Record<string, unknown> => isRecord(entry))
-        .filter((entry) => typeof entry.category === "string" && piiCategories.has(entry.category))
-        .slice(0, 16)
-        .map((entry) => ({
-          category: entry.category as PiiScan["findings"][number]["category"],
-          count: Math.max(0, Math.round(asNumber(entry.count, 0))),
-          examples: asStringArray(entry.examples, 3, 80)
-        }))
-    : [];
-
-  return {
-    riskLevel: value.riskLevel === "High" || value.riskLevel === "Low" ? value.riskLevel : "None",
-    totalMatches: Math.max(0, Math.round(asNumber(value.totalMatches, 0))),
-    findings
-  };
-}
 
 function getWorkspaceStatePath() {
   return path.join(app.getPath("userData"), "docent-workspace.json");
@@ -262,10 +77,6 @@ function formatBytes(value: number) {
   }
 
   return `${(value / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function getExtension(filePath: string) {
-  return path.extname(filePath).replace(".", "").toUpperCase() || "FILE";
 }
 
 function buildErrorInspection(filePath: string, note: string): DocumentInspection {
@@ -351,66 +162,6 @@ function sanitizeInspectablePaths(input: unknown, limit = inspectionBatchSize) {
   }
 
   return [...uniquePaths];
-}
-
-function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const filePath = asString(value.path);
-  if (!filePath || !path.isAbsolute(filePath) || !supportedDocumentExtensions.has(getExtension(filePath))) {
-    return null;
-  }
-
-  return {
-    id: filePath,
-    name: asString(value.name, path.basename(filePath), 240),
-    path: filePath,
-    extension: getExtension(filePath),
-    fileSizeBytes: Math.max(0, asNumber(value.fileSizeBytes, 0)),
-    modifiedAt: asString(value.modifiedAt, "", 80),
-    sha256: asString(value.sha256, "", 128),
-    parser: asString(value.parser, "Filesystem only", 120),
-    pageCount: asNullableNumber(value.pageCount),
-    previewText: asString(value.previewText, "", previewCharacters),
-    previewPages: Math.max(0, asNumber(value.previewPages, 0)),
-    extractedCharacters: Math.max(0, asNumber(value.extractedCharacters, 0)),
-    status:
-      value.status === "Parsed locally" || value.status === "Metadata only" || value.status === "Error"
-        ? value.status
-        : "Metadata only",
-    note: asString(value.note, "", 1000),
-    ocr: sanitizeOcrResult(value.ocr),
-    metadata: sanitizeMetadata(value.metadata),
-    analysis: sanitizeAnalysis(value.analysis),
-    extraction: sanitizeExtraction(value.extraction),
-    pii: sanitizePiiScan(value.pii),
-    review: sanitizeReviewState(value.review)
-  };
-}
-
-function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
-  if (!isRecord(input) || input.version !== 1 || !Array.isArray(input.documents)) {
-    return null;
-  }
-
-  if (input.documents.length > maxWorkspaceDocuments) return null;
-  const documents: WorkspaceDocument[] = [];
-  const paths = new Set<string>();
-  for (const raw of input.documents) {
-    const document = sanitizeWorkspaceDocument(raw);
-    if (!document || paths.has(document.path)) return null;
-    paths.add(document.path);
-    documents.push(document);
-  }
-
-  return {
-    version: 1,
-    filterValue: asString(input.filterValue, "", 240),
-    documents,
-    savedAt: new Date().toISOString()
-  };
 }
 
 const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
@@ -592,8 +343,8 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       status: "Parsed locally",
       note:
         ocr.status === "Completed"
-          ? `Parsed locally. PDF text extraction was weak, so OCR fallback was run on ${ocr.pagesProcessed} page(s) out of ${info.total}.`
-          : `Parsed locally. Preview generated from the first ${Math.min(info.total, previewPages)} page(s).`,
+          ? `OCR read ${ocr.pagesProcessed} of ${info.total} ${info.total === 1 ? "page" : "pages"} on this device.`
+          : `Read the first ${Math.min(info.total, previewPages)} ${Math.min(info.total, previewPages) === 1 ? "page" : "pages"} on this device.`,
       ocr,
       metadata,
       analysis: intelligence.analysis,
@@ -727,6 +478,20 @@ async function createWindow() {
     }
   });
 
+  const closingWindow = mainWindow;
+  closingWindow.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(closingWindow, {
+      type: "warning",
+      title: "Unsaved changes",
+      message: "DOCENT has unsaved changes.",
+      detail: "Keep the app open to finish saving or try again. Closing without saving can discard recent edits.",
+      buttons: ["Keep open", "Close without saving"],
+      defaultId: 0,
+      cancelId: 0
+    });
+    if (choice === 1) event.preventDefault();
+  });
+
   mainWindow.webContents.on("console-message", (_event, level, message, line, sourceId) => {
     console.log(`[renderer:${level}] ${message} (${sourceId}:${line})`);
   });
@@ -822,26 +587,16 @@ ipcMain.handle("documents:inspect", async (_event, filePaths: unknown) =>
 );
 
 ipcMain.handle("documents:reveal", async (_event, filePath: unknown) => {
-  if (typeof filePath !== "string") {
-    return false;
-  }
-
-  const trimmed = filePath.trim();
-  if (!trimmed || !path.isAbsolute(trimmed) || !supportedDocumentExtensions.has(getExtension(trimmed))) {
-    return false;
-  }
-
-  try {
-    const fileStats = await stat(trimmed);
-    if (!fileStats.isFile()) {
-      return false;
-    }
-  } catch {
-    return false;
-  }
-
-  shell.showItemInFolder(trimmed);
+  const file = await existingDocumentPath(filePath);
+  if (!file) return false;
+  shell.showItemInFolder(file);
   return true;
+});
+
+ipcMain.handle("documents:open-source", async (_event, filePath: unknown) => {
+  const file = await existingPreviewPath(filePath);
+  if (!file) return false;
+  return (await shell.openPath(file)) === "";
 });
 
 ipcMain.handle("documents:export-report", async (_event, report: InspectionReport) => {
@@ -869,16 +624,17 @@ ipcMain.handle("documents:export-report", async (_event, report: InspectionRepor
   };
 });
 
-ipcMain.handle("documents:export-csv", async (_event, csv: unknown) => {
+ipcMain.handle("documents:export-csv", async (_event, csv: unknown, kind: unknown = "queue") => {
   const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-  if (!targetWindow || typeof csv !== "string" || !csv.trim() || Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) {
+  if (!targetWindow || (kind !== "queue" && kind !== "approved-fields") ||
+    typeof csv !== "string" || !csv.trim() || Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) {
     return { saved: false };
   }
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const result = await dialog.showSaveDialog(targetWindow, {
-    title: "Export queue summary",
-    defaultPath: path.join(app.getPath("documents"), `docent-queue-summary-${timestamp}.csv`),
+    title: kind === "approved-fields" ? "Export approved fields" : "Export queue summary",
+    defaultPath: path.join(app.getPath("documents"), `docent-${kind === "approved-fields" ? "approved-fields" : "queue-summary"}-${timestamp}.csv`),
     filters: [{ name: "CSV", extensions: ["csv"] }]
   });
 
@@ -902,6 +658,6 @@ ipcMain.handle("workspace:save", async (_event, state: unknown) => {
     return false;
   }
 
-  await workspaceStore.save(sanitized);
+  await workspaceStore.save({ ...sanitized, savedAt: new Date().toISOString() });
   return true;
 });

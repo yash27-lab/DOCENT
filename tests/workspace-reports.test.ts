@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildInspectionReport, buildQueueCsv, escapeCsvValue } from "../src/workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, escapeCsvValue } from "../src/workspace/reports";
 import { countFingerprints } from "../src/workspace/summary";
-import { workspaceDocument } from "./fixtures/workspace";
+import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
+import { setFieldCorrection } from "../shared/field-review";
+import { changeReviewStatus } from "../src/workspace/review";
 
 test("failed inspections with no fingerprint are not reported as duplicates", () => {
   const queue = [
@@ -25,4 +27,32 @@ test("CSV quotes punctuation and treats text beginning with spreadsheet formula 
   assert.equal(escapeCsvValue(-42), "-42");
   const queue = [workspaceDocument("=draft.pdf")];
   assert.match(buildQueueCsv(queue, countFingerprints(queue)), /\n'=draft.pdf,/);
+});
+
+test("reports distinguish picked values from source validation and count actual edits", () => {
+  const file = setFieldCorrection(invoiceFixture(), "total", "", "2026-12-17T04:47:00.000Z");
+  const report = buildInspectionReport([file], countFingerprints([file]), "");
+  const field = report.documents[0].fieldValues.find((item) => item.fieldKey === "total");
+  assert.equal(field?.sourceValue, "45.00");
+  assert.equal(field?.sourceValidation, "Valid");
+  assert.equal(field?.value, "");
+  assert.equal(field?.valueSource, "Manual");
+  assert.equal(field?.valueValidation, "Not checked");
+  assert.equal(report.summary.documentsWithEdits, 1);
+  assert.equal(report.summary.correctedFields, 1);
+  const lines = buildQueueCsv([file], countFingerprints([file])).trimEnd().split("\n");
+  assert.equal(lines[0].split(",").at(-1), "Edited fields");
+  assert.equal(lines[1].split(",").at(-1), "1");
+});
+
+test("approved-field export excludes pending and stale records and labels manual values", () => {
+  const edited = setFieldCorrection(invoiceFixture("approved.pdf"), "total", "=DEMO", "2026-12-17T04:48:00.000Z");
+  const approved = changeReviewStatus(edited, "Approved", "2026-12-17T04:49:00.000Z");
+  const pending = setFieldCorrection(invoiceFixture("unapproved.pdf"), "total", "61.00", "2026-12-17T04:48:00.000Z");
+  const stale = { ...approved, name: "stale.pdf", sha256: "d".repeat(64) };
+  const queue = [approved, pending, stale, workspaceDocument("metadata.csv")];
+  assert.deepEqual(approvedFieldDocuments(queue), [approved]);
+  const csv = buildApprovedFieldsCsv(queue);
+  assert.match(csv, /Total,'=DEMO,Manual,Not checked,2026-12-17T04:49:00.000Z/);
+  assert.ok(!csv.includes("unapproved.pdf") && !csv.includes("stale.pdf") && !csv.includes("45.00"));
 });

@@ -1,12 +1,26 @@
 import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "../electron/document-intelligence";
 import type { OcrResult } from "../electron/local-ocr";
+import type { WorkspaceView } from "./review-options";
 
 export type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
+
+export type ReviewReason = "Fields edited" | "File changed" | "Inspection failed" | "Extraction changed";
+
+export type FieldCorrection = {
+  fieldKey: string;
+  sourceTemplate: string;
+  sourceSha256: string;
+  sourceValue: string;
+  value: string;
+  correctedAt: string;
+};
 
 export type ReviewRecord = {
   status: ReviewStatus;
   notes: string;
   reviewedAt: string | null;
+  corrections?: FieldCorrection[];
+  recheckReason?: ReviewReason;
 };
 
 export type DocumentInspection = {
@@ -39,6 +53,7 @@ export type WorkspaceState = {
   version: 1;
   filterValue: string;
   documents: WorkspaceDocument[];
+  view?: WorkspaceView;
   savedAt: string;
 };
 
@@ -50,6 +65,18 @@ export type InspectionProgress = {
   detail: string;
   ocrPage: number | null;
   ocrPageLimit: number | null;
+};
+
+export type ReviewedFieldValue = {
+  fieldKey: string;
+  label: string;
+  sourceValue: string;
+  sourceStatus: StructuredExtraction["fields"][number]["status"];
+  sourceValidation: StructuredExtraction["fields"][number]["validation"];
+  value: string;
+  valueSource: "Extracted" | "Manual";
+  valueValidation: StructuredExtraction["fields"][number]["validation"];
+  correctedAt: string | null;
 };
 
 export type InspectionReport = {
@@ -71,11 +98,14 @@ export type InspectionReport = {
     rejected?: number;
     documentsWithPii?: number;
     highPiiRisk?: number;
+    documentsWithEdits?: number;
+    correctedFields?: number;
   };
   documents: Array<
     WorkspaceDocument & {
       duplicate: boolean;
       duplicateCount: number;
+      fieldValues: ReviewedFieldValue[];
     }
   >;
 };
@@ -87,6 +117,8 @@ export interface DocentMetadata {
   electron: string;
   platform: string;
 }
+
+export type CsvExportKind = "queue" | "approved-fields";
 
 export interface ExportReportResult {
   saved: boolean;
@@ -101,8 +133,9 @@ export interface DocentBridge {
   inspectDocuments: (paths: string[]) => Promise<DocumentInspection[]>;
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;
   revealDocument: (path: string) => Promise<boolean>;
+  openSource: (path: string) => Promise<boolean>;
   exportReport: (report: InspectionReport) => Promise<ExportReportResult>;
-  exportCsv: (csv: string) => Promise<ExportReportResult>;
+  exportCsv: (csv: string, kind?: CsvExportKind) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;
   saveWorkspace: (state: WorkspaceState) => Promise<boolean>;
 }

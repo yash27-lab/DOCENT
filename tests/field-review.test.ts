@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { activeCorrections, setFieldCorrection } from "../shared/field-review";
+import { invoiceFixture } from "./fixtures/workspace";
+
+const now = "2026-12-17T04:40:00.000Z";
+
+test("manual values preserve the original extraction and reopen the review", () => {
+  const source = invoiceFixture();
+  const edited = setFieldCorrection(source, "total", "54.00", now);
+  assert.equal(edited.extraction, source.extraction);
+  assert.equal(edited.extraction.fields[1].value, "45.00");
+  assert.deepEqual(activeCorrections(edited), [{
+    fieldKey: "total", sourceTemplate: "Invoice", sourceSha256: source.sha256,
+    sourceValue: "45.00", value: "54.00", correctedAt: now
+  }]);
+  assert.equal(edited.review.status, "Needs review");
+  assert.equal(edited.review.reviewedAt, null);
+  assert.equal(edited.review.notes, source.review.notes);
+  assert.equal(setFieldCorrection(edited, "total", "54.00", "later"), edited);
+});
+
+test("blank values, missing fields, and reverting a correction stay distinct", () => {
+  const source = invoiceFixture();
+  const blank = setFieldCorrection(source, "total", "", now);
+  assert.equal(activeCorrections(blank)[0].value, "");
+  const filled = setFieldCorrection(blank, "due_date", "2026-12-18", now);
+  assert.equal(activeCorrections(filled).length, 2);
+  const cleared = setFieldCorrection(filled, "total", null, now);
+  assert.deepEqual(activeCorrections(cleared).map((item) => item.fieldKey), ["due_date"]);
+  assert.equal(setFieldCorrection(cleared, "unknown", "value", now), cleared);
+});
+
+test("corrections cannot be applied to another source file or a changed field", () => {
+  const source = setFieldCorrection(invoiceFixture(), "total", "54.00", now);
+  assert.deepEqual(activeCorrections({ ...source, sha256: "b".repeat(64) }), []);
+  assert.deepEqual(activeCorrections({ ...source, status: "Error" }), []);
+  assert.deepEqual(activeCorrections({ ...source, extraction: {
+    ...source.extraction, fields: source.extraction.fields.map((field) => field.key === "total" ? { ...field, value: "99.00" } : field)
+  } }), []);
+});

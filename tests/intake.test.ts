@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { extractDroppedPaths, inspectInBatches, offsetProgress } from "../src/workspace/intake";
+import { describeReinspection, extractDroppedPaths, inspectInBatches, offsetProgress } from "../src/workspace/intake";
 
 test("inspects a large queue in order without crossing the IPC batch limit", async () => {
   const files = Array.from({ length: 53 }, (_, index) => `/fixtures/example-${index}.pdf`);
@@ -32,4 +32,10 @@ test("later batches report progress within the full queue", () => {
 test("a drop ignores files without native paths and deduplicates resolved paths", () => {
   const paths = extractDroppedPaths(["", "/fixtures/example.pdf", "", "/fixtures/example.pdf"], (path) => path);
   assert.deepEqual(paths, ["/fixtures/example.pdf"]);
+});
+
+test("reinspection distinguishes completed, failed, and missing files", () => {
+  assert.equal(describeReinspection(1, [{ status: "Parsed locally" }]), "Inspected 1 file again.");
+  assert.equal(describeReinspection(3, [{ status: "Parsed locally" }, { status: "Error" }]),
+    "Inspected 2 files again. 1 file needs attention. 1 file was not returned.");
 });
