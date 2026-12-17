@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import type { DocentBridge, WorkspaceDocument } from "../../shared/contracts";
+import { defaultWorkspaceView, type WorkspaceView } from "../../shared/review-options";
 
-type WorkspaceData = { queue: WorkspaceDocument[]; filterValue: string };
-const emptyWorkspace: WorkspaceData = { queue: [], filterValue: "" };
+type WorkspaceData = { queue: WorkspaceDocument[]; filterValue: string; view: WorkspaceView };
+const emptyWorkspace: WorkspaceData = { queue: [], filterValue: "", view: defaultWorkspaceView };
 
 export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "saveWorkspace">) {
   const [data, setData] = useState(emptyWorkspace);
@@ -22,7 +23,9 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
     setPhase("loading");
     void bridge.loadWorkspace().then((workspace) => {
       if (!active) return;
-      const restored = workspace ? { queue: workspace.documents, filterValue: workspace.filterValue } : emptyWorkspace;
+      const restored = workspace
+        ? { queue: workspace.documents, filterValue: workspace.filterValue, view: workspace.view ?? defaultWorkspaceView }
+        : emptyWorkspace;
       saved.current = restored;
       setData(restored);
       setPhase("ready");
@@ -41,6 +44,7 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
         version: 1,
         documents: data.queue,
         filterValue: data.filterValue,
+        view: data.view,
         savedAt: new Date().toISOString()
       }).then((result) => {
         if (!active) return;
@@ -59,17 +63,29 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
   const setQueue = useCallback((change: SetStateAction<WorkspaceDocument[]>) => {
     setData((current) => {
       const queue = typeof change === "function" ? change(current.queue) : change;
-      return queue === current.queue ? current : { ...current, queue };
+      if (queue === current.queue) return current;
+      const view = queue.some((item) => item.id === current.view.selectedDocumentId)
+        ? current.view
+        : { ...current.view, selectedDocumentId: null };
+      return { ...current, queue, view };
     });
   }, []);
   const setFilterValue = useCallback((filterValue: string) => {
     setData((current) => filterValue === current.filterValue ? current : { ...current, filterValue });
   }, []);
 
+  const setView = useCallback(<K extends keyof WorkspaceView>(key: K, value: WorkspaceView[K]) => {
+    setData((current) => value === current.view[key] ? current : { ...current, view: { ...current.view, [key]: value } });
+  }, []);
+
   return {
     ...data,
+    ...data.view,
     setQueue,
     setFilterValue,
+    setReviewFilter: (value: WorkspaceView["reviewFilter"]) => setView("reviewFilter", value),
+    setSortOrder: (value: WorkspaceView["sortOrder"]) => setView("sortOrder", value),
+    setSelectedDocumentId: (value: WorkspaceView["selectedDocumentId"]) => setView("selectedDocumentId", value),
     ready: phase === "ready",
     loading: phase === "loading",
     issue: !bridge

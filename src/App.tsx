@@ -9,7 +9,7 @@ import { setFieldCorrection } from "../shared/field-review";
 import { extractDroppedPaths, describeReinspection } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
-import { nextReviewDocument, visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
+import { nextReviewDocument, visibleDocuments, type ReviewFilter } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
 import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv } from "./workspace/reports";
@@ -37,14 +37,15 @@ function formatInspectionProgress(progress: InspectionProgress | null) {
 }
 
 export default function App() {
-  const { queue, setQueue, filterValue, setFilterValue, ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry } = useWorkspace(window.docent);
-  const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
+  const {
+    queue, setQueue, filterValue, setFilterValue,
+    selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder,
+    ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry
+  } = useWorkspace(window.docent);
   const [confirmClear, setConfirmClear] = useState(false);
   const { busy: isRunning, progress: inspectionProgress, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
   const exporting = useRef(false);
-  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("All");
-  const [sortOrder, setSortOrder] = useState<QueueSortOrder>("added");
   const [statusMessage, setStatusMessage] = useState("");
   const [isDropTargetActive, setIsDropTargetActive] = useState(false);
   const dragDepthRef = useRef(0);

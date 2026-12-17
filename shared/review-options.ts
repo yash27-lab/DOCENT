@@ -9,3 +9,15 @@ export type QueueSortOrder = (typeof queueSortOrders)[number];
 export function isAwaitingReview(status: ReviewStatus): boolean {
   return status === "Pending" || status === "Needs review";
 }
+
+export type WorkspaceView = {
+  reviewFilter: ReviewFilter;
+  sortOrder: QueueSortOrder;
+  selectedDocumentId: string | null;
+};
+
+export const defaultWorkspaceView: WorkspaceView = {
+  reviewFilter: "All",
+  sortOrder: "added",
+  selectedDocumentId: null
+};

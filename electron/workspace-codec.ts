@@ -6,6 +6,7 @@ import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction 
 import { sanitizeOcrResult } from "./local-ocr";
 import { createEmptyPiiScan } from "./pii-detection";
 import { getExtension, isSupportedDocumentPath } from "./document-paths";
+import { defaultWorkspaceView, queueSortOrders, reviewFilterOptions, type WorkspaceView } from "../shared/review-options";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -267,6 +268,14 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
   return { ...document, review: restoreReview(document, value.review) };
 }
 
+function sanitizeWorkspaceView(input: unknown, documents: readonly WorkspaceDocument[]): WorkspaceView {
+  if (!isRecord(input)) return { ...defaultWorkspaceView };
+  const reviewFilter = reviewFilterOptions.find((option) => option === input.reviewFilter) ?? defaultWorkspaceView.reviewFilter;
+  const sortOrder = queueSortOrders.find((option) => option === input.sortOrder) ?? defaultWorkspaceView.sortOrder;
+  const selectedDocumentId = documents.find((document) => document.id === input.selectedDocumentId)?.id ?? null;
+  return { reviewFilter, sortOrder, selectedDocumentId };
+}
+
 export function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
   if (!isRecord(input) || input.version !== 1 || !Array.isArray(input.documents)) {
     return null;
@@ -286,6 +295,7 @@ export function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {
     version: 1,
     filterValue: asString(input.filterValue, "", 240),
     documents,
+    view: sanitizeWorkspaceView(input.view, documents),
     savedAt: typeof input.savedAt === "string" && Number.isFinite(Date.parse(input.savedAt)) ? input.savedAt : ""
   };
 }

@@ -1,5 +1,6 @@
 import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "../electron/document-intelligence";
 import type { OcrResult } from "../electron/local-ocr";
+import type { WorkspaceView } from "./review-options";
 
 export type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
 
@@ -52,6 +53,7 @@ export type WorkspaceState = {
   version: 1;
   filterValue: string;
   documents: WorkspaceDocument[];
+  view?: WorkspaceView;
   savedAt: string;
 };
 
