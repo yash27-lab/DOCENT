@@ -1,13 +1,15 @@
 import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { maxReviewNotesLength } from "../../shared/limits";
+import { hasFingerprint } from "../../shared/field-review";
 
 export function canApprove(document: WorkspaceDocument): boolean {
-  return document.status !== "Error" && /^[a-f0-9]{64}$/i.test(document.sha256);
+  return document.status !== "Error" && hasFingerprint(document);
 }
 
 export function changeReviewStatus(document: WorkspaceDocument, status: ReviewStatus, decidedAt: string): WorkspaceDocument {
   if (document.review.status === status || (status === "Approved" && !canApprove(document))) return document;
-  const review = { ...document.review, status, reviewedAt: status === "Pending" ? null : decidedAt };
+  const { recheckReason: _reason, ...previous } = document.review;
+  const review = { ...previous, status, reviewedAt: status === "Pending" ? null : decidedAt };
   return { ...document, review };
 }
 

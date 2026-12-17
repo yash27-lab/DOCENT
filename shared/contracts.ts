@@ -3,10 +3,23 @@ import type { OcrResult } from "../electron/local-ocr";
 
 export type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
 
+export type ReviewReason = "Fields edited" | "File changed" | "Inspection failed" | "Extraction changed";
+
+export type FieldCorrection = {
+  fieldKey: string;
+  sourceTemplate: string;
+  sourceSha256: string;
+  sourceValue: string;
+  value: string;
+  correctedAt: string;
+};
+
 export type ReviewRecord = {
   status: ReviewStatus;
   notes: string;
   reviewedAt: string | null;
+  corrections?: FieldCorrection[];
+  recheckReason?: ReviewReason;
 };
 
 export type DocumentInspection = {
