@@ -1,6 +1,7 @@
 import path from "node:path";
-import { maxReviewNotesLength, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
-import type { ReviewRecord, ReviewStatus, WorkspaceDocument, WorkspaceState } from "../shared/contracts";
+import { maxCorrectionLength, maxReviewNotesLength, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
+import type { FieldCorrection, ReviewReason, ReviewRecord, ReviewStatus, WorkspaceDocument, WorkspaceState } from "../shared/contracts";
+import { hasFingerprint, matchesFieldSource } from "../shared/field-review";
 import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "./document-intelligence";
 import { sanitizeOcrResult } from "./local-ocr";
 import { createEmptyPiiScan } from "./pii-detection";
@@ -61,8 +62,56 @@ function sanitizeReviewState(value: unknown): ReviewRecord {
   return {
     status: sanitizeReviewStatus(value.status),
     notes: asString(value.notes, "", maxReviewNotesLength),
-    reviewedAt: typeof value.reviewedAt === "string" ? value.reviewedAt : null
+    reviewedAt: value.status !== "Pending" && typeof value.reviewedAt === "string" && Number.isFinite(Date.parse(value.reviewedAt)) ? value.reviewedAt : null
   };
+}
+
+const reviewReasons = new Set<ReviewReason>(["Fields edited", "File changed", "Inspection failed", "Extraction changed"]);
+
+function readCorrections(document: WorkspaceDocument, input: unknown) {
+  const corrections: FieldCorrection[] = [];
+  let invalid = false;
+  const seen = new Set<string>();
+  if (!Array.isArray(input)) return { corrections, invalid: true };
+  if (input.length > document.extraction.fields.length) invalid = true;
+  for (const entry of input.slice(0, 24)) {
+    if (!isRecord(entry) || typeof entry.fieldKey !== "string" || typeof entry.sourceTemplate !== "string" ||
+      typeof entry.sourceSha256 !== "string" || typeof entry.sourceValue !== "string" ||
+      typeof entry.value !== "string" || entry.value.length > maxCorrectionLength ||
+      typeof entry.correctedAt !== "string") {
+      invalid = true;
+      continue;
+    }
+    const correction: FieldCorrection = {
+      fieldKey: entry.fieldKey, sourceTemplate: entry.sourceTemplate, sourceSha256: entry.sourceSha256,
+      sourceValue: entry.sourceValue, value: entry.value, correctedAt: entry.correctedAt
+    };
+    if (seen.has(correction.fieldKey) || !matchesFieldSource(document, correction)) {
+      invalid = true;
+      continue;
+    }
+    seen.add(correction.fieldKey);
+    corrections.push(correction);
+  }
+  return { corrections, invalid };
+}
+
+function restoreReview(document: WorkspaceDocument, input: unknown): ReviewRecord {
+  let review = document.review;
+  if (isRecord(input)) {
+    if (input.recheckReason && review.status === "Needs review" && reviewReasons.has(input.recheckReason as ReviewReason)) {
+      review = { ...review, recheckReason: input.recheckReason as ReviewReason };
+    }
+    if (input.corrections !== undefined) {
+      const { corrections, invalid } = readCorrections(document, input.corrections);
+      review = { ...review, corrections };
+      if (invalid) review = { ...review, status: "Needs review", reviewedAt: null, recheckReason: "Extraction changed" };
+    }
+  }
+  if (review.status === "Approved" && (document.status === "Error" || !hasFingerprint(document))) {
+    review = { ...review, status: "Needs review", reviewedAt: null, recheckReason: "Inspection failed" };
+  }
+  return review;
 }
 
 function sanitizeMetadata(value: unknown): DocumentMetadata {
@@ -190,7 +239,7 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     return null;
   }
 
-  return {
+  const document: WorkspaceDocument = {
     id: filePath,
     name: asString(value.name, path.basename(filePath), 240),
     path: filePath,
@@ -215,6 +264,7 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     pii: sanitizePiiScan(value.pii),
     review: sanitizeReviewState(value.review)
   };
+  return { ...document, review: restoreReview(document, value.review) };
 }
 
 export function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {

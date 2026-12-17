@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sanitizeWorkspaceState } from "../electron/workspace-codec";
-import { workspaceDocument } from "./fixtures/workspace";
+import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
+import { setFieldCorrection } from "../shared/field-review";
 
 test("restores long paths and saved timestamps without changing the file identity", () => {
   const name = "example.pdf";
@@ -19,4 +20,27 @@ test("rejects ambiguous duplicate and nonlocal path records instead of dropping 
   assert.equal(sanitizeWorkspaceState({ version: 1, documents: [{ ...file, path: "relative.pdf" }] }), null);
   assert.equal(sanitizeWorkspaceState({ version: 1, documents: [{ ...file, path: "/bad\0.pdf" }] }), null);
   assert.equal(sanitizeWorkspaceState({ version: 2, documents: [file] }), null);
+});
+
+test("round-trips manual field edits without changing extracted values", () => {
+  const original = invoiceFixture();
+  const edited = setFieldCorrection(original, "total", "", "2026-12-17T04:42:00.000Z");
+  const state = sanitizeWorkspaceState({ version: 1, documents: [edited] });
+  assert.deepEqual(state?.documents[0].review, edited.review);
+  assert.equal(state?.documents[0].extraction.fields[1].value, "45.00");
+});
+
+test("invalid correction data cannot leave the restored document approved", () => {
+  const edited = setFieldCorrection(invoiceFixture(), "total", "99.00", "2026-12-17T04:42:00.000Z");
+  const outdated = { ...edited, sha256: "c".repeat(64), review: { ...edited.review, status: "Approved" } };
+  const state = sanitizeWorkspaceState({ version: 1, documents: [outdated] });
+  assert.equal(state?.documents[0].review.status, "Needs review");
+  assert.equal(state?.documents[0].review.reviewedAt, null);
+  assert.deepEqual(state?.documents[0].review.corrections, []);
+});
+
+test("an approved snapshot with no source fingerprint must be checked again", () => {
+  const file = { ...invoiceFixture(), sha256: "", status: "Error" };
+  const state = sanitizeWorkspaceState({ version: 1, documents: [file] });
+  assert.equal(state?.documents[0].review.status, "Needs review");
 });
