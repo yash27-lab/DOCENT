@@ -1,4 +1,5 @@
 import type { WorkspaceDocument } from "../../shared/contracts";
+import { activeCorrections } from "../../shared/field-review";
 
 export function countFingerprints(queue: readonly WorkspaceDocument[]) {
   const counts = new Map<string, number>();
@@ -16,7 +17,7 @@ export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints
   const summary = {
     documentsSelected: queue.length, parsedLocally: 0, ocrCompleted: 0, classified: 0, metadataOnly: 0,
     issues: 0, restricted: 0, duplicates: 0, totalPages: 0, pendingReview: 0, approved: 0,
-    needsReview: 0, rejected: 0, documentsWithPii: 0, highPiiRisk: 0
+    needsReview: 0, rejected: 0, documentsWithPii: 0, highPiiRisk: 0, documentsWithEdits: 0, correctedFields: 0
   };
   for (const document of queue) {
     const { status, analysis, ocr, review, pii } = document;
@@ -34,6 +35,9 @@ export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints
     if (review.status === "Rejected") summary.rejected++;
     if (pii.totalMatches > 0) summary.documentsWithPii++;
     if (pii.riskLevel === "High") summary.highPiiRisk++;
+    const edits = activeCorrections(document).length;
+    if (edits > 0) summary.documentsWithEdits++;
+    summary.correctedFields += edits;
   }
   return summary;
 }

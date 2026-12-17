@@ -65,6 +65,18 @@ export type InspectionProgress = {
   ocrPageLimit: number | null;
 };
 
+export type ReviewedFieldValue = {
+  fieldKey: string;
+  label: string;
+  sourceValue: string;
+  sourceStatus: StructuredExtraction["fields"][number]["status"];
+  sourceValidation: StructuredExtraction["fields"][number]["validation"];
+  value: string;
+  valueSource: "Extracted" | "Manual";
+  valueValidation: StructuredExtraction["fields"][number]["validation"];
+  correctedAt: string | null;
+};
+
 export type InspectionReport = {
   generatedAt: string;
   summary: {
@@ -84,11 +96,14 @@ export type InspectionReport = {
     rejected?: number;
     documentsWithPii?: number;
     highPiiRisk?: number;
+    documentsWithEdits?: number;
+    correctedFields?: number;
   };
   documents: Array<
     WorkspaceDocument & {
       duplicate: boolean;
       duplicateCount: number;
+      fieldValues: ReviewedFieldValue[];
     }
   >;
 };

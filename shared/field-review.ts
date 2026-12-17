@@ -1,4 +1,4 @@
-import type { FieldCorrection, WorkspaceDocument } from "./contracts";
+import type { FieldCorrection, ReviewedFieldValue, WorkspaceDocument } from "./contracts";
 import { maxCorrectionLength } from "./limits";
 
 export function hasFingerprint(document: Pick<WorkspaceDocument, "sha256">): boolean {
@@ -47,4 +47,18 @@ export function setFieldCorrection(
     ...document,
     review: { ...document.review, status: "Needs review", reviewedAt: null, recheckReason: "Fields edited", corrections: next }
   };
+}
+
+export function projectFieldValues(document: WorkspaceDocument): ReviewedFieldValue[] {
+  const corrections = new Map(activeCorrections(document).map((item) => [item.fieldKey, item]));
+  return document.extraction.fields.map((field) => {
+    const correction = corrections.get(field.key);
+    return {
+      fieldKey: field.key, label: field.label, sourceValue: field.value, sourceStatus: field.status,
+      sourceValidation: field.validation, value: correction?.value ?? field.value,
+      valueSource: correction ? "Manual" : "Extracted",
+      valueValidation: correction ? "Not checked" : field.validation,
+      correctedAt: correction?.correctedAt ?? null
+    };
+  });
 }

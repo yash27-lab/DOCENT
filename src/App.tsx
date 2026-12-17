@@ -331,7 +331,7 @@ export default function App() {
                 <p>Exports include the full queue, even when a filter is active.</p>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={handleExportCsv}>Queue summary (.csv)</button>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={handleExportReport}>Inspection report (.json)</button>
-                <small>Reports include file paths. JSON also includes text previews, extracted values, and notes.</small>
+                <small>Reports include file paths. JSON also includes text previews, extracted values, manual edits, and notes.</small>
               </div>
             </details>
           </div>

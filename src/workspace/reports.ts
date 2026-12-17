@@ -1,5 +1,6 @@
 import type { InspectionReport, WorkspaceDocument } from "../../shared/contracts";
 import { countFingerprint, summarizeQueue } from "./summary";
+import { activeCorrections, projectFieldValues } from "../../shared/field-review";
 
 export function escapeCsvValue(value: string | number | null) {
   let text = value === null ? "" : String(value);
@@ -27,7 +28,8 @@ export function buildQueueCsv(queue: readonly WorkspaceDocument[], fingerprintCo
     "OCR status",
     "Duplicate",
     "SHA-256",
-    "Path"
+    "Path",
+    "Edited fields"
   ];
 
   const rows = queue.map((item) => [
@@ -47,7 +49,8 @@ export function buildQueueCsv(queue: readonly WorkspaceDocument[], fingerprintCo
     item.ocr.status,
     (countFingerprint(item, fingerprintCounts)) > 1 ? "Yes" : "No",
     item.sha256,
-    item.path
+    item.path,
+    activeCorrections(item).length
   ]);
 
   return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;
@@ -63,7 +66,7 @@ export function buildInspectionReport(
     summary: { ...summarizeQueue(queue, fingerprintCounts), activeFilter: activeFilter.trim() || null },
     documents: queue.map((item) => {
       const duplicateCount = countFingerprint(item, fingerprintCounts);
-      return { ...item, duplicate: duplicateCount > 1, duplicateCount };
+      return { ...item, duplicate: duplicateCount > 1, duplicateCount, fieldValues: projectFieldValues(item) };
     })
   };
 }
