@@ -274,3 +274,21 @@ dd { margin: 4px 0 0; font-weight: 600; }
   .facts, .review-grid { grid-template-columns: 1fr; }
   .export-menu .menu-card { left: auto; right: -8px; width: min(262px, calc(100vw - 36px)); }
 }
+
+.review-reason {
+  margin-top: 7px;
+  padding: 7px 9px;
+  background: #fff4e9;
+  border-radius: 4px;
+  color: #713b19;
+}
+.field-list dd .manual-value { color: var(--accent); }
+.field-list dd .field-help { color: var(--muted); }
+.field-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.field-actions .utility-button { padding: 5px 8px; font-size: 0.76rem; }
+.field-editor { display: grid; gap: 4px; margin-top: 8px; }
+.field-editor textarea {
+  width: 100%; min-width: 0; resize: vertical; border: 1px solid var(--edge);
+  border-radius: 5px; padding: 7px; color: var(--text); background: var(--surface); font-size: 0.83rem;
+}
+.field-editor label { font-size: 0.77rem; color: var(--muted); }

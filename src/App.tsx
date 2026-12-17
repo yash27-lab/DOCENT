@@ -5,6 +5,7 @@ import type {
   ReviewStatus
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
+import { setFieldCorrection } from "../shared/field-review";
 import { extractDroppedPaths } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
@@ -211,6 +212,14 @@ export default function App() {
     setQueue((current) => updateDocument(current, selectedDocument.id, (document) => changeReviewNotes(document, notes)));
   }
 
+  function handleFieldCorrection(fieldKey: string, value: string | null) {
+    if (!selectedDocument || !canInspect) return;
+    const correctedAt = new Date().toISOString();
+    setQueue((current) => updateDocument(current, selectedDocument.id, (document) =>
+      setFieldCorrection(document, fieldKey, value, correctedAt)
+    ));
+  }
+
   function handleQueueDragEnter(event: DragEvent<HTMLElement>) {
     if (!dragPayloadHasFiles(event)) {
       return;
@@ -381,7 +390,8 @@ export default function App() {
           </article>
 
           <DocumentPane key={selectedDocument?.id ?? "empty"} document={selectedDocument} duplicateCount={selectedDuplicateCount}
-            busy={isRunning} onReviewStatus={handleReviewStatusChange} onNotes={handleReviewNotesChange}
+            busy={!canInspect} onReviewStatus={handleReviewStatusChange} onNotes={handleReviewNotesChange}
+            onCorrection={handleFieldCorrection}
             onReveal={handleRevealSelected} onRemove={handleRemoveSelected} />
         </section>
       </main>

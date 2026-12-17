@@ -1,8 +1,9 @@
 import { useState } from "react";
-import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
+import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewFilterOptions } from "./query";
 import { canApprove } from "./review";
 import { maxReviewNotesLength } from "../../shared/limits";
+import { FieldReview } from "./FieldReview";
 
 const panes = ["Review", "Extracted text", "File details"] as const;
 type Pane = (typeof panes)[number];
@@ -13,6 +14,7 @@ type DetailProps = {
   busy: boolean;
   onReviewStatus: (status: ReviewStatus) => void;
   onNotes: (notes: string) => void;
+  onCorrection: (fieldKey: string, value: string | null) => void;
   onReveal: () => void;
   onRemove: () => void;
 };
@@ -59,32 +61,6 @@ function IdentifierFindings({ document }: { document: WorkspaceDocument }) {
   );
 }
 
-function ExtractedFields({ document }: { document: WorkspaceDocument }) {
-  const { extraction } = document;
-  return (
-    <section className="review-section">
-      <h4>Extracted fields</h4>
-      {!extraction.template && extraction.fields.length === 0 ? <p>No form template matched.</p> : (
-        <>
-          {extraction.template && <p>{extraction.template} · Check values against the original.</p>}
-          <dl className="field-list">
-            {extraction.fields.map((field) => (
-              <div key={field.key}>
-                <dt>{field.label}</dt>
-                <dd>
-                  <span>{field.value || field.status}</span>
-                  {field.validation === "Suspect" && <small className="warning-text">Check this format</small>}
-                  {field.validation === "Valid" && <small>Format matches</small>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      )}
-    </section>
-  );
-}
-
 function FileFacts({ document, duplicateCount }: { document: WorkspaceDocument; duplicateCount: number }) {
   const { metadata, ocr } = document;
   return (
@@ -124,7 +100,14 @@ function FileFacts({ document, duplicateCount }: { document: WorkspaceDocument; 
   );
 }
 
-export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onReveal, onRemove }: DetailProps) {
+const recheckMessages: Record<ReviewReason, string> = {
+  "Fields edited": "Field values changed. Check them before making a new decision.",
+  "File changed": "The file has changed. Edits for the old version are not carried over.",
+  "Inspection failed": "DOCENT could not verify the file. Inspect it again before approving.",
+  "Extraction changed": "The inspection results changed. Edits that no longer match were removed."
+};
+
+export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
   if (!document) {
     return (
@@ -160,6 +143,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
           <section className="review-section">
             <h4>Review decision</h4>
             {document.note && <p>{document.note}</p>}
+            {document.review.recheckReason && <p className="review-reason">{recheckMessages[document.review.recheckReason]}</p>}
             <div className="review-grid">
               <label className="review-field">
                 <span>Status</span>
@@ -189,7 +173,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
             ]} />
           </section>
           <IdentifierFindings document={document} />
-          <ExtractedFields document={document} />
+          <FieldReview document={document} busy={busy} onCorrection={onCorrection} />
         </div>
       )}
 
