@@ -1,5 +1,5 @@
 import path from "node:path";
-import { maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
+import { maxReviewNotesLength, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
 import type { ReviewRecord, ReviewStatus, WorkspaceDocument, WorkspaceState } from "../shared/contracts";
 import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "./document-intelligence";
 import { sanitizeOcrResult } from "./local-ocr";
@@ -60,7 +60,7 @@ function sanitizeReviewState(value: unknown): ReviewRecord {
 
   return {
     status: sanitizeReviewStatus(value.status),
-    notes: asString(value.notes, "", 5000),
+    notes: asString(value.notes, "", maxReviewNotesLength),
     reviewedAt: typeof value.reviewedAt === "string" ? value.reviewedAt : null
   };
 }

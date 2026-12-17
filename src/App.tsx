@@ -14,6 +14,7 @@ import { DocumentPane } from "./workspace/DocumentPane";
 import { buildInspectionReport, buildQueueCsv } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
+import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -200,44 +201,14 @@ export default function App() {
   }
 
   function handleReviewStatusChange(nextStatus: ReviewStatus) {
-    if (!selectedDocument) {
-      return;
-    }
-
-    setQueue((current) =>
-      current.map((item) =>
-        item.id === selectedDocument.id
-          ? {
-              ...item,
-              review: {
-                ...item.review,
-                status: nextStatus,
-                reviewedAt: nextStatus === "Pending" ? null : new Date().toISOString()
-              }
-            }
-          : item
-      )
-    );
+    if (!selectedDocument || !canInspect) return;
+    const decidedAt = new Date().toISOString();
+    setQueue((current) => updateDocument(current, selectedDocument.id, (document) => changeReviewStatus(document, nextStatus, decidedAt)));
   }
 
   function handleReviewNotesChange(notes: string) {
-    if (!selectedDocument) {
-      return;
-    }
-
-    setQueue((current) =>
-      current.map((item) =>
-        item.id === selectedDocument.id
-          ? {
-              ...item,
-              review: {
-                ...item.review,
-                notes
-              }
-            }
-          : item
-      )
-    );
+    if (!selectedDocument || !canInspect) return;
+    setQueue((current) => updateDocument(current, selectedDocument.id, (document) => changeReviewNotes(document, notes)));
   }
 
   function handleQueueDragEnter(event: DragEvent<HTMLElement>) {

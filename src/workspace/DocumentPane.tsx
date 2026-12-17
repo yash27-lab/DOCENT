@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewFilterOptions } from "./query";
+import { canApprove } from "./review";
+import { maxReviewNotesLength } from "../../shared/limits";
 
 const panes = ["Review", "Extracted text", "File details"] as const;
 type Pane = (typeof panes)[number];
@@ -163,7 +165,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
                 <span>Status</span>
                 <select value={document.review.status} disabled={busy} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
                   {reviewFilterOptions.slice(1).map((status) => (
-                    <option key={status} disabled={status === "Approved" && document.status === "Error"}>{status}</option>
+                    <option key={status} disabled={status === "Approved" && !canApprove(document)}>{status}</option>
                   ))}
                 </select>
               </label>
@@ -174,7 +176,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
             </div>
             <label className="review-notes">
               <span>Review notes</span>
-              <textarea rows={3} maxLength={5000} disabled={busy} value={document.review.notes}
+              <textarea rows={3} maxLength={maxReviewNotesLength} disabled={busy} value={document.review.notes}
                 placeholder="What did you check?" onChange={(event) => onNotes(event.target.value)} />
             </label>
           </section>
