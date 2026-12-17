@@ -1,6 +1,6 @@
 import type { InspectionReport, WorkspaceDocument } from "../../shared/contracts";
 import { countFingerprint, summarizeQueue } from "./summary";
-import { activeCorrections, projectFieldValues } from "../../shared/field-review";
+import { activeCorrections, hasFingerprint, projectFieldValues } from "../../shared/field-review";
 
 export function escapeCsvValue(value: string | number | null) {
   let text = value === null ? "" : String(value);
@@ -69,4 +69,23 @@ export function buildInspectionReport(
       return { ...item, duplicate: duplicateCount > 1, duplicateCount, fieldValues: projectFieldValues(item) };
     })
   };
+}
+
+export function approvedFieldDocuments(queue: readonly WorkspaceDocument[]) {
+  return queue.filter((document) =>
+    document.review.status === "Approved" && document.status === "Parsed locally" && hasFingerprint(document) &&
+    Boolean(document.extraction.template) && document.extraction.fields.length > 0 &&
+    activeCorrections(document).length === (document.review.corrections?.length ?? 0)
+  );
+}
+
+export function buildApprovedFieldsCsv(queue: readonly WorkspaceDocument[]) {
+  const header = ["Document", "SHA-256", "Template", "Field key", "Field label", "Value", "Value source", "Format check", "Approved at"];
+  const rows = approvedFieldDocuments(queue).flatMap((document) =>
+    projectFieldValues(document).map((field) => [
+      document.name, document.sha256, document.extraction.template, field.fieldKey, field.label,
+      field.value, field.valueSource, field.valueValidation, document.review.reviewedAt
+    ])
+  );
+  return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;
 }

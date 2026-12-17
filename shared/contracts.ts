@@ -116,6 +116,8 @@ export interface DocentMetadata {
   platform: string;
 }
 
+export type CsvExportKind = "queue" | "approved-fields";
+
 export interface ExportReportResult {
   saved: boolean;
   path?: string;
@@ -130,7 +132,7 @@ export interface DocentBridge {
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;
   revealDocument: (path: string) => Promise<boolean>;
   exportReport: (report: InspectionReport) => Promise<ExportReportResult>;
-  exportCsv: (csv: string) => Promise<ExportReportResult>;
+  exportCsv: (csv: string, kind?: CsvExportKind) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;
   saveWorkspace: (state: WorkspaceState) => Promise<boolean>;
 }

@@ -12,7 +12,7 @@ import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
 import { visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
-import { buildInspectionReport, buildQueueCsv } from "./workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
@@ -42,6 +42,7 @@ export default function App() {
   const [confirmClear, setConfirmClear] = useState(false);
   const { busy: isRunning, progress: inspectionProgress, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
+  const exporting = useRef(false);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("All");
   const [sortOrder, setSortOrder] = useState<QueueSortOrder>("added");
   const [statusMessage, setStatusMessage] = useState("");
@@ -51,6 +52,7 @@ export default function App() {
 
   const duplicateFingerprintCounts = useMemo(() => countFingerprints(queue), [queue]);
   const summary = useMemo(() => summarizeQueue(queue, duplicateFingerprintCounts), [queue, duplicateFingerprintCounts]);
+  const approvedExportCount = useMemo(() => approvedFieldDocuments(queue).length, [queue]);
   const filteredQueue = useMemo(
     () => visibleDocuments(queue, filterValue, reviewFilter, sortOrder),
     [queue, filterValue, reviewFilter, sortOrder]
@@ -118,48 +120,23 @@ export default function App() {
     }
   }
 
-  async function handleExportReport() {
-    if (queue.length === 0) {
-      return;
-    }
-
+  async function handleExport(kind: "report" | "queue" | "approved-fields") {
+    if (!canExport || exporting.current || (kind === "approved-fields" && !approvedExportCount)) return;
+    exporting.current = true;
     setIsExporting(true);
+    setStatusMessage("");
 
     try {
-      const result = await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue));
-
-      if (!result.saved) {
-        setStatusMessage("Export canceled.");
-        return;
-      }
-
-      setStatusMessage(result.path ? `Inspection report saved to ${result.path}` : "Inspection report saved.");
+      const result = kind === "report"
+        ? await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue))
+        : await window.docent.exportCsv(kind === "approved-fields"
+          ? buildApprovedFieldsCsv(queue)
+          : buildQueueCsv(queue, duplicateFingerprintCounts), kind);
+      setStatusMessage(result.saved ? (result.path ? `Export saved to ${result.path}` : "Export saved.") : "Export canceled.");
     } catch (error) {
-      setStatusMessage(getErrorMessage(error, "Unable to export the inspection report."));
+      setStatusMessage(getErrorMessage(error, "Could not save the export."));
     } finally {
-      setIsExporting(false);
-    }
-  }
-
-  async function handleExportCsv() {
-    if (queue.length === 0) {
-      return;
-    }
-
-    setIsExporting(true);
-
-    try {
-      const result = await window.docent.exportCsv(buildQueueCsv(queue, duplicateFingerprintCounts));
-
-      if (!result.saved) {
-        setStatusMessage("Export canceled.");
-        return;
-      }
-
-      setStatusMessage(result.path ? `Queue summary saved to ${result.path}` : "Queue summary saved.");
-    } catch (error) {
-      setStatusMessage(getErrorMessage(error, "Unable to export the queue summary."));
-    } finally {
+      exporting.current = false;
       setIsExporting(false);
     }
   }
@@ -329,9 +306,11 @@ export default function App() {
               <summary>Export</summary>
               <div className="menu-card">
                 <p>Exports include the full queue, even when a filter is active.</p>
-                <button className="utility-button" type="button" disabled={!canExport} onClick={handleExportCsv}>Queue summary (.csv)</button>
-                <button className="utility-button" type="button" disabled={!canExport} onClick={handleExportReport}>Inspection report (.json)</button>
-                <small>Reports include file paths. JSON also includes text previews, extracted values, manual edits, and notes.</small>
+                <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("queue")}>Queue summary (.csv)</button>
+                <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("report")}>Inspection report (.json)</button>
+                <button className="utility-button" type="button" disabled={!canExport || !approvedExportCount}
+                  onClick={() => handleExport("approved-fields")}>Approved fields (.csv) · {approvedExportCount}</button>
+                <small>Queue reports include file paths. JSON and approved-field exports can contain sensitive values.</small>
               </div>
             </details>
           </div>

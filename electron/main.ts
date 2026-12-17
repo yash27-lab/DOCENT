@@ -620,16 +620,17 @@ ipcMain.handle("documents:export-report", async (_event, report: InspectionRepor
   };
 });
 
-ipcMain.handle("documents:export-csv", async (_event, csv: unknown) => {
+ipcMain.handle("documents:export-csv", async (_event, csv: unknown, kind: unknown = "queue") => {
   const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-  if (!targetWindow || typeof csv !== "string" || !csv.trim() || Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) {
+  if (!targetWindow || (kind !== "queue" && kind !== "approved-fields") ||
+    typeof csv !== "string" || !csv.trim() || Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) {
     return { saved: false };
   }
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const result = await dialog.showSaveDialog(targetWindow, {
-    title: "Export queue summary",
-    defaultPath: path.join(app.getPath("documents"), `docent-queue-summary-${timestamp}.csv`),
+    title: kind === "approved-fields" ? "Export approved fields" : "Export queue summary",
+    defaultPath: path.join(app.getPath("documents"), `docent-${kind === "approved-fields" ? "approved-fields" : "queue-summary"}-${timestamp}.csv`),
     filters: [{ name: "CSV", extensions: ["csv"] }]
   });
 
