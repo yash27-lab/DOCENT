@@ -1,4 +1,5 @@
 import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
+import { activeCorrections } from "../../shared/field-review";
 
 export const reviewFilterOptions = ["All", "Pending", "Needs review", "Approved", "Rejected"] as const satisfies readonly ("All" | ReviewStatus)[];
 export type ReviewFilter = (typeof reviewFilterOptions)[number];
@@ -11,6 +12,7 @@ function normalizeSearch(value: string) {
 }
 
 function buildSearchText(item: WorkspaceDocument) {
+  const corrections = activeCorrections(item);
   return normalizeSearch([
     item.name,
     item.extension,
@@ -38,7 +40,9 @@ function buildSearchText(item: WorkspaceDocument) {
     item.pii.riskLevel,
     item.pii.findings.map((finding) => finding.category).join(" "),
     item.review.status,
-    item.review.notes
+    item.review.notes,
+    corrections.length ? "edited fields" : "",
+    corrections.map((correction) => correction.value).join(" ")
   ]
     .join(" "));
 }

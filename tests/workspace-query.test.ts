@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleDocuments } from "../src/workspace/query";
-import { workspaceDocument } from "./fixtures/workspace";
+import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
+import { setFieldCorrection } from "../shared/field-review";
 
 test("matches all search terms across the name, extracted text, and review notes", () => {
   const invoice = workspaceDocument("Invoice 2.pdf", {
@@ -20,4 +21,12 @@ test("sorts numbered names naturally and keeps unknown page counts last", () => 
   assert.deepEqual(visibleDocuments(queue, " ", "All", "name"), [two, ten]);
   assert.deepEqual(visibleDocuments(queue, "", "All", "pages"), [two, ten]);
   assert.deepEqual(queue, [ten, two]);
+});
+
+test("queue search includes current edited values, not stale corrections", () => {
+  const file = setFieldCorrection(invoiceFixture(), "total", "83.27", "2026-12-17T04:45:00.000Z");
+  assert.deepEqual(visibleDocuments([file], "edited 83.27", "Needs review", "added"), [file]);
+  assert.deepEqual(visibleDocuments([file], "45.00", "All", "added"), [file]);
+  const changed = { ...file, sha256: "b".repeat(64) };
+  assert.deepEqual(visibleDocuments([changed], "83.27", "All", "added"), []);
 });

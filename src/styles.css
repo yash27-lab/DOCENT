@@ -292,3 +292,4 @@ dd { margin: 4px 0 0; font-weight: 600; }
   border-radius: 5px; padding: 7px; color: var(--text); background: var(--surface); font-size: 0.83rem;
 }
 .field-editor label { font-size: 0.77rem; color: var(--muted); }
+.queue-file .queue-edits { color: var(--accent); }
