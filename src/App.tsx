@@ -9,7 +9,7 @@ import { setFieldCorrection } from "../shared/field-review";
 import { extractDroppedPaths, describeReinspection } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
-import { visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
+import { nextReviewDocument, visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
 import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv } from "./workspace/reports";
@@ -58,14 +58,14 @@ export default function App() {
     [queue, filterValue, reviewFilter, sortOrder]
   );
   const reviewFilterCounts = useMemo(() => {
-    const counts = new Map<ReviewFilter, number>([["All", queue.length]]);
+    const counts = new Map<ReviewFilter, number>([["All", queue.length], ["Awaiting review", summary.pendingReview + summary.needsReview]]);
 
     for (const item of queue) {
       counts.set(item.review.status, (counts.get(item.review.status) ?? 0) + 1);
     }
 
     return counts;
-  }, [queue]);
+  }, [queue, summary.pendingReview, summary.needsReview]);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -277,10 +277,17 @@ export default function App() {
   }
 
   const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
+  const nextReview = nextReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
   const canInspect = workspaceReady && !isRunning && !isExporting;
   const canExport = canInspect && queue.length > 0;
   const inspectionProgressLabel = formatInspectionProgress(inspectionProgress);
+  function focusReview() {
+    const heading = document.getElementById("detail-title");
+    if (window.matchMedia("(max-width: 720px)").matches) heading?.scrollIntoView({ block: "start" });
+    heading?.focus({ preventScroll: true });
+  }
+
   const resetFilters = () => {
     setFilterValue("");
     setReviewFilter("All");
@@ -358,8 +365,15 @@ export default function App() {
                 <p>{isDropTargetActive ? "Drop to inspect" : `${filteredQueue.length} of ${queue.length} shown`}</p>
               </div>
               <div className="queue-actions">
+                <button className="utility-button" type="button" disabled={!nextReview}
+                  onClick={() => {
+                    if (nextReview) {
+                      setSelectedDocumentId(nextReview.id);
+                      window.requestAnimationFrame(focusReview);
+                    }
+                  }}>Next to review</button>
                 {selectedDocument && <button className="utility-button review-jump" type="button"
-                  onClick={() => document.getElementById("detail-title")?.focus()}>Go to review</button>}
+                  onClick={focusReview}>Go to review</button>}
                 <button className="utility-button utility-button-danger" disabled={queue.length === 0 || !canInspect || confirmClear}
                   onClick={() => setConfirmClear(true)} type="button">Clear queue</button>
               </div>

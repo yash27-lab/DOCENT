@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { visibleDocuments } from "../src/workspace/query";
+import { nextReviewDocument, visibleDocuments } from "../src/workspace/query";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
 
@@ -29,4 +29,16 @@ test("queue search includes current edited values, not stale corrections", () =>
   assert.deepEqual(visibleDocuments([file], "45.00", "All", "added"), [file]);
   const changed = { ...file, sha256: "b".repeat(64) };
   assert.deepEqual(visibleDocuments([changed], "83.27", "All", "added"), []);
+});
+
+test("awaiting-review navigation follows displayed order, wraps once, and skips completed files", () => {
+  const first = workspaceDocument("first.pdf");
+  const approved = invoiceFixture("approved.pdf");
+  const second = setFieldCorrection(invoiceFixture("second.pdf"), "total", "10", "2026-12-17T00:00:00.000Z");
+  const visible = [first, approved, second];
+  assert.deepEqual(visibleDocuments(visible, "", "Awaiting review", "added"), [first, second]);
+  assert.equal(nextReviewDocument(visible, first.id), second);
+  assert.equal(nextReviewDocument(visible, second.id), first);
+  assert.equal(nextReviewDocument([approved, first], first.id), null);
+  assert.equal(nextReviewDocument(visible, null), first);
 });

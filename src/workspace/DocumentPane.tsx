@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
-import { reviewFilterOptions } from "./query";
+import { reviewStatuses } from "../../shared/review-options";
 import { canApprove } from "./review";
 import { maxReviewNotesLength } from "../../shared/limits";
 import { FieldReview } from "./FieldReview";
@@ -156,7 +156,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
               <label className="review-field">
                 <span>Status</span>
                 <select value={document.review.status} disabled={busy} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
-                  {reviewFilterOptions.slice(1).map((status) => (
+                  {reviewStatuses.map((status) => (
                     <option key={status} disabled={status === "Approved" && !canApprove(document)}>{status}</option>
                   ))}
                 </select>
