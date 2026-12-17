@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import type { ReviewRecord } from "../shared/contracts";
 import { applyReinspection, mergeInspectedDocuments } from "../src/workspace/queue";
-import { inspection, workspaceDocument } from "./fixtures/workspace";
+import { inspection, invoiceFixture, workspaceDocument } from "./fixtures/workspace";
+import { setFieldCorrection } from "../shared/field-review";
 
 const approval: ReviewRecord = { status: "Approved", notes: "Checked against source.", reviewedAt: "2026-01-01T00:00:00.000Z" };
 
@@ -13,7 +14,7 @@ test("a refresh keeps an approval only for the same successfully inspected bytes
   assert.deepEqual(unchanged.review, approval);
 
   const [changed] = mergeInspectedDocuments([previous], [inspection(previous.name, { sha256: "b".repeat(64) })]).queue;
-  assert.deepEqual(changed.review, { status: "Needs review", notes: approval.notes, reviewedAt: null });
+  assert.deepEqual(changed.review, { status: "Needs review", notes: approval.notes, reviewedAt: null, recheckReason: "File changed" });
 
   const [failed] = applyReinspection([previous], [inspection(previous.name, { status: "Error", sha256: "" })]);
   assert.equal(failed.review.status, "Needs review");
@@ -46,4 +47,30 @@ test("a full queue never drops previous review records to make room for new file
   assert.equal(result.queue.length, maxWorkspaceDocuments);
   assert.equal(result.queue[0].pageCount, 2);
   assert.deepEqual(result.queue.map((item) => item.review), queue.map((item) => item.review));
+});
+
+test("a same-file refresh preserves manual corrections only for unchanged field sources", () => {
+  const previous = setFieldCorrection(invoiceFixture(), "total", "54.00", "2026-12-17T04:44:00.000Z");
+  const same = applyReinspection([previous], [{ ...previous, ocr: { ...previous.ocr, durationMs: 120 } }])[0];
+  assert.deepEqual(same.review, previous.review);
+
+  const changed = { ...previous, extraction: { ...previous.extraction,
+    fields: previous.extraction.fields.map((field) => field.key === "total" ? { ...field, value: "46.00" } : field)
+  } };
+  const refreshed = applyReinspection([previous], [changed])[0];
+  assert.deepEqual(refreshed.review.corrections, []);
+  assert.equal(refreshed.review.recheckReason, "Extraction changed");
+  assert.equal(refreshed.review.notes, previous.review.notes);
+});
+
+test("new bytes clear old field edits and changed inspection results reopen an approval", () => {
+  const file = invoiceFixture();
+  const edited = setFieldCorrection(file, "total", "54.00", "2026-12-17T04:44:00.000Z");
+  const newer = applyReinspection([edited], [{ ...file, sha256: "e".repeat(64) }])[0];
+  assert.equal(newer.review.recheckReason, "File changed");
+  assert.deepEqual(newer.review.corrections, []);
+
+  const classified = applyReinspection([file], [{ ...file, analysis: { ...file.analysis, sensitivity: "Restricted" } }])[0];
+  assert.equal(classified.review.status, "Needs review");
+  assert.equal(classified.review.recheckReason, "Extraction changed");
 });
