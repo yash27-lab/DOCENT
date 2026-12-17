@@ -16,6 +16,7 @@ type DetailProps = {
   onReviewStatus: (status: ReviewStatus) => void;
   onNotes: (notes: string) => void;
   onCorrection: (fieldKey: string, value: string | null) => void;
+  onInspect: () => void;
   onOpenSource: () => void;
   onReveal: () => void;
   onRemove: () => void;
@@ -109,7 +110,7 @@ const recheckMessages: Record<ReviewReason, string> = {
   "Extraction changed": "The inspection results changed. Edits that no longer match were removed."
 };
 
-export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onOpenSource, onReveal, onRemove }: DetailProps) {
+export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onInspect, onOpenSource, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
   if (!document) {
     return (
@@ -145,7 +146,10 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
       {pane === "Review" && (
         <div className="detail-body">
           <section className="review-section">
-            <h4>Review decision</h4>
+            <div className="review-section-heading">
+              <h4>Review decision</h4>
+              <button className="utility-button" type="button" disabled={busy} onClick={onInspect}>Inspect this file again</button>
+            </div>
             {document.note && <p>{document.note}</p>}
             {document.review.recheckReason && <p className="review-reason">{recheckMessages[document.review.recheckReason]}</p>}
             <div className="review-grid">

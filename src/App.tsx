@@ -6,7 +6,7 @@ import type {
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
-import { extractDroppedPaths } from "./workspace/intake";
+import { extractDroppedPaths, describeReinspection } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
 import { visibleDocuments, type QueueSortOrder, type ReviewFilter } from "./workspace/query";
@@ -103,18 +103,18 @@ export default function App() {
     }
   }
 
-  async function handleReinspect() {
-    if (!canInspect || queue.length === 0) {
+  async function handleReinspect(paths: readonly string[]) {
+    if (!canInspect || paths.length === 0) {
       return;
     }
 
     setStatusMessage("");
 
     try {
-      const inspected = await inspect(queueRef.current.map((item) => item.path));
+      const inspected = await inspect(paths);
       if (!inspected) return;
       setQueue((current) => applyReinspection(current, inspected));
-      setStatusMessage(`Inspected ${inspected.length} files again.`);
+      setStatusMessage(describeReinspection(paths.length, inspected));
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to re-run local inspection."));
     }
@@ -311,7 +311,7 @@ export default function App() {
           </div>
           <div className="workspace-actions">
             <button className="primary-button" type="button" disabled={!canInspect} onClick={handlePickDocuments}>Add files</button>
-            <button className="utility-button" type="button" disabled={!canInspect || queue.length === 0} onClick={handleReinspect}>Inspect again</button>
+            <button className="utility-button" type="button" disabled={!canInspect || queue.length === 0} onClick={() => handleReinspect(queue.map((file) => file.path))}>Inspect all again</button>
             <details className="menu export-menu">
               <summary>Export</summary>
               <div className="menu-card">
@@ -381,6 +381,7 @@ export default function App() {
           <DocumentPane key={selectedDocument?.id ?? "empty"} document={selectedDocument} duplicateCount={selectedDuplicateCount}
             busy={!canInspect} onReviewStatus={handleReviewStatusChange} onNotes={handleReviewNotesChange}
             onCorrection={handleFieldCorrection}
+            onInspect={() => selectedDocument && handleReinspect([selectedDocument.path])}
             onOpenSource={handleOpenSource} onReveal={handleRevealSelected} onRemove={handleRemoveSelected} />
         </section>
       </main>
