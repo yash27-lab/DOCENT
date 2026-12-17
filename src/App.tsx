@@ -167,17 +167,21 @@ export default function App() {
   }
 
   function handleRemoveSelected() {
-    if (!selectedDocument) {
+    if (!selectedDocument || !canInspect) {
       return;
     }
 
     const removedName = selectedDocument.name;
     setQueue((current) => current.filter((item) => item.id !== selectedDocument.id));
-    setStatusMessage(`Removed ${removedName} from the staging queue.`);
+    setStatusMessage(`Removed ${removedName} from the queue.`);
+    window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(".queue-row[aria-current]") ?? document.getElementById("queue-title");
+      target?.focus();
+    });
   }
 
   function handleClearQueue() {
-    if (queue.length === 0) {
+    if (queue.length === 0 || !canInspect) {
       return;
     }
 
@@ -367,7 +371,7 @@ export default function App() {
             onDragEnter={handleQueueDragEnter} onDragLeave={handleQueueDragLeave} onDragOver={handleQueueDragOver} onDrop={handleQueueDrop}>
             <header className="queue-heading">
               <div>
-                <h3 id="queue-title">Files</h3>
+                <h3 id="queue-title" tabIndex={-1}>Files</h3>
                 <p>{isDropTargetActive ? "Drop to inspect" : `${filteredQueue.length} of ${queue.length} shown`}</p>
               </div>
               <div className="queue-actions">
@@ -386,7 +390,7 @@ export default function App() {
             </header>
             {confirmClear && (
               <div className="clear-prompt">
-                <p>Remove all files and review notes from this queue? This does not delete the original files.</p>
+                <p>Remove all files, review notes, and edited values from this queue? This does not delete the original files.</p>
                 <button className="utility-button" type="button" onClick={() => setConfirmClear(false)}>Cancel</button>
                 <button className="utility-button utility-button-danger" type="button" disabled={!canInspect} onClick={handleClearQueue}>Remove all</button>
               </div>

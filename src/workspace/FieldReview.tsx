@@ -20,6 +20,7 @@ function FieldRow({ field, correction, canEdit, onCorrection }: FieldRowProps) {
     <div>
       <dt>{field.label}</dt>
       <dd>
+        {correction && <small>Read from file</small>}
         <span>{field.value || field.status}</span>
         {field.validation === "Suspect" && <small className="warning-text">Check the extracted format</small>}
         {field.validation === "Valid" && <small>Extracted format matches</small>}

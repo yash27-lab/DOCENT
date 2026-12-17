@@ -343,8 +343,8 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       status: "Parsed locally",
       note:
         ocr.status === "Completed"
-          ? `Parsed locally. PDF text extraction was weak, so OCR fallback was run on ${ocr.pagesProcessed} page(s) out of ${info.total}.`
-          : `Parsed locally. Preview generated from the first ${Math.min(info.total, previewPages)} page(s).`,
+          ? `OCR read ${ocr.pagesProcessed} of ${info.total} ${info.total === 1 ? "page" : "pages"} on this device.`
+          : `Read the first ${Math.min(info.total, previewPages)} ${Math.min(info.total, previewPages) === 1 ? "page" : "pages"} on this device.`,
       ocr,
       metadata,
       analysis: intelligence.analysis,

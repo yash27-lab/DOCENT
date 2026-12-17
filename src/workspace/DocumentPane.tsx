@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewStatuses } from "../../shared/review-options";
 import { canApprove } from "./review";
@@ -112,6 +112,8 @@ const recheckMessages: Record<ReviewReason, string> = {
 
 export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onInspect, onOpenSource, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const removeButton = useRef<HTMLButtonElement>(null);
   if (!document) {
     return (
       <article className="panel detail-panel detail-empty" aria-labelledby="detail-title">
@@ -134,9 +136,25 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
           {canOpenSourceExtension(document.extension) && <button className="utility-button" type="button"
             disabled={busy} onClick={onOpenSource}>Open source</button>}
           <button className="utility-button" type="button" onClick={onReveal}>Show in folder</button>
-          <button className="utility-button utility-button-danger" type="button" disabled={busy} onClick={onRemove}>Remove</button>
+          <button className="utility-button utility-button-danger" type="button" ref={removeButton}
+            disabled={busy || confirmRemove} onClick={() => setConfirmRemove(true)}>Remove</button>
         </div>
       </header>
+      {confirmRemove && (
+        <div className="remove-prompt" role="group" aria-label="Confirm file removal">
+          <p>Remove this file and its review notes and edits from the queue? The original file stays where it is.</p>
+          <div className="field-actions">
+            <button className="utility-button" type="button" autoFocus onClick={() => {
+              setConfirmRemove(false);
+              window.requestAnimationFrame(() => removeButton.current?.focus());
+            }}>Cancel</button>
+            <button className="utility-button utility-button-danger" type="button" disabled={busy} onClick={() => {
+              setConfirmRemove(false);
+              onRemove();
+            }}>Remove file</button>
+          </div>
+        </div>
+      )}
       <div className="detail-tabs" role="group" aria-label="File review views">
         {panes.map((item) => (
           <button type="button" key={item} aria-pressed={item === pane} onClick={() => setPane(item)}>{item}</button>
