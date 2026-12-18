@@ -103,7 +103,7 @@ function isValidTaxYear(value: string) {
 }
 
 function isKnownFilingStatus(value: string) {
-  return /^(?:single|married filing jointly|married filing separately|head of household|qualifying (?:surviving spouse|widow(?:er)?))\b/i.test(
+  return /^(?:single|married filing jointly|married filing separately|head of household|qualifying (?:surviving spouse|widow(?:er)?))$/i.test(
     value.trim()
   );
 }
@@ -137,9 +137,9 @@ const w9Template: DocumentTemplate = {
     {
       key: "federalTaxClassification",
       label: "Federal tax classification",
-      valuePatterns: [/federal tax classification\s*[:\-]?\s*([^\n]{2,80})/i],
+      valuePatterns: [/federal tax classification[ \t]*[:\-]?[ \t]*([^\n]{2,80})/i],
       labelPatterns: [/federal tax classification/i],
-      guardPattern: /llc|other|exemptions|address/i
+      guardPattern: /\b(?:exemptions?|address|check one|select one)\b|\b(?:llc|individual|corporation|partnership)\b.*\b(?:corporation|partnership|other)\b/i
     },
     {
       key: "address",

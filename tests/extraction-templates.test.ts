@@ -211,3 +211,11 @@ test("overlong tax and social security identifier tokens cannot become valid sho
   const tax = buildTemplateExtraction("Form 1040\nU.S. Individual Income Tax Return\nYour social security number: 123-45-67890")?.extraction.fields.find(field => field.key === "ssn");
   assert.notEqual(tax?.status,"Extracted");
 });
+
+test("selected LLC classifications are preserved but printed lists are not accepted as single selections", () => {
+  const w9 = (value: string) => buildTemplateExtraction("Form W-9\nFederal tax classification: " + value)?.extraction.fields.find(f=>f.key==="federalTaxClassification");
+  assert.equal(w9("LLC")?.value,"LLC");
+  assert.notEqual(w9("Individual, LLC, C corporation, Partnership")?.status,"Extracted");
+  const tax = buildTemplateExtraction("Form 1040\nU.S. Individual Income Tax Return\nFiling status: Single Married filing jointly")?.extraction.fields.find(f=>f.key==="filingStatus");
+  assert.equal(tax?.validation,"Suspect");
+});
