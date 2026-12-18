@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readBoundedFile } from "./bounded-file";
 import { gunzipSync } from "node:zlib";
 
 export const maxLanguageDownloadBytes = 24 * 1024 * 1024;
@@ -15,8 +15,7 @@ export function validLanguageData(bytes: Buffer): boolean {
 
 export async function readCachedLanguageData(file: string): Promise<boolean> {
   try {
-    const info = await stat(file);
-    return info.isFile() && info.size <= maxLanguageDownloadBytes && validLanguageData(await readFile(file));
+    return validLanguageData(await readBoundedFile(file, maxLanguageDownloadBytes));
   } catch { return false; }
 }
 
