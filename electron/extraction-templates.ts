@@ -158,7 +158,7 @@ const w9Template: DocumentTemplate = {
     {
       key: "tinNumber",
       label: "Taxpayer identification number",
-      valuePatterns: [/taxpayer identification number[^\n]*?[:\-]?\s*(\d{3}-\d{2}-\d{4}|\d{2}-\d{7}|\d{9})/i],
+      valuePatterns: [/taxpayer identification number[^\n]*?[:\-]?[ \t]*(?<![\d-])(\d{3}-\d{2}-\d{4}|\d{2}-\d{7}|\d{9})(?![\d-])/i],
       labelPatterns: [/taxpayer identification number|social security number|employer identification number/i],
       validator: isValidTin
     }
@@ -206,7 +206,7 @@ const irs1040Template: DocumentTemplate = {
     {
       key: "ssn",
       label: "Social Security number",
-      valuePatterns: [/your social security number\s*[:\-]?\s*(\d{3}-?\d{2}-?\d{4})/i],
+      valuePatterns: [/your social security number\s*[:\-]?\s*(?<![\d-])(\d{3}-?\d{2}-?\d{4})(?![\d-])/i],
       labelPatterns: [/your social security number/i],
       validator: isValidTin
     },
@@ -265,7 +265,7 @@ const uscisI9Template: DocumentTemplate = {
     {
       key: "ssn",
       label: "U.S. Social Security number",
-      valuePatterns: [/(?:u\.s\. )?social security number\s*[:\-]?\s*(\d{3}-?\d{2}-?\d{4})/i],
+      valuePatterns: [/(?:u\.s\. )?social security number\s*[:\-]?\s*(?<![\d-])(\d{3}-?\d{2}-?\d{4})(?![\d-])/i],
       labelPatterns: [/social security number/i],
       validator: isValidTin
     },

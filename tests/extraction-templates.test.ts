@@ -204,3 +204,10 @@ test("invoice amounts capture the entire numeric token and reject malformed prec
     assert.equal(field?.validation,validation);
   }
 });
+
+test("overlong tax and social security identifier tokens cannot become valid shorter fields", () => {
+  const w9 = buildTemplateExtraction("Form W-9\nTaxpayer Identification Number: 1234567890")?.extraction.fields.find(field => field.key === "tinNumber");
+  assert.notEqual(w9?.status,"Extracted");
+  const tax = buildTemplateExtraction("Form 1040\nU.S. Individual Income Tax Return\nYour social security number: 123-45-67890")?.extraction.fields.find(field => field.key === "ssn");
+  assert.notEqual(tax?.status,"Extracted");
+});
