@@ -8,6 +8,7 @@ import { inspectionBatchSize, maxWorkspaceDocuments, previewCharacters } from ".
 import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
+import { runInspectionBatch } from "./inspection-batch";
 import type {
   DocumentInspection,
   InspectionProgress,
@@ -137,6 +138,7 @@ const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorks
 
 async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number): Promise<DocumentInspection> {
   const fileStats = await stat(filePath);
+  if (!fileStats.isFile()) throw new Error("Path is not a regular file.");
   const extension = getExtension(filePath);
   const name = path.basename(filePath);
   const sha256 = await hashFile(filePath);
@@ -152,16 +154,6 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       ocrPageLimit: progress.ocrPageLimit
     });
   };
-
-  sendInspectionProgress({
-    stage: "Inspecting file",
-    currentFileIndex,
-    totalFiles,
-    fileName: name,
-    detail: "Inspecting document locally.",
-    ocrPage: null,
-    ocrPageLimit: null
-  });
 
   const base: DocumentInspection = {
     name,
@@ -379,37 +371,7 @@ function enqueueInspection<T>(task: () => Promise<T>): Promise<T> {
 }
 
 async function inspectDocuments(filePaths: string[]) {
-  const results: DocumentInspection[] = [];
-  const totalFiles = filePaths.length;
-
-  for (const [index, filePath] of filePaths.entries()) {
-    try {
-      const fileStats = await stat(filePath);
-      if (!fileStats.isFile()) {
-        results.push(buildErrorInspection(filePath, "Inspection failed: path is not a regular file."));
-        continue;
-      }
-
-      results.push(await inspectDocument(filePath, index + 1, totalFiles));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown inspection failure";
-      results.push(buildErrorInspection(filePath, `Inspection failed: ${message}`));
-    }
-  }
-
-  if (totalFiles > 0) {
-    sendInspectionProgress({
-      stage: "Completed",
-      currentFileIndex: totalFiles,
-      totalFiles,
-      fileName: path.basename(filePaths[totalFiles - 1]),
-      detail: `Inspection completed for ${totalFiles} document(s).`,
-      ocrPage: null,
-      ocrPageLimit: null
-    });
-  }
-
-  return results;
+  return runInspectionBatch(filePaths, inspectDocument, buildErrorInspection, sendInspectionProgress);
 }
 
 async function createWindow() {
