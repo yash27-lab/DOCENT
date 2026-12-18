@@ -1,4 +1,4 @@
-import { useState, useId } from "react";
+import { useState, useId, useRef } from "react";
 import type { FieldCorrection, WorkspaceDocument } from "../../shared/contracts";
 import type { ExtractionField } from "../../electron/extraction-templates";
 import { activeCorrections, canEditFields } from "../../shared/field-review";
@@ -9,12 +9,19 @@ interface FieldRowProps {
   correction?: FieldCorrection;
   canEdit: boolean;
   onCorrection: (value: string | null) => void;
+  onEditingChange: (open: boolean) => void;
 }
 
-function FieldRow({ field, correction, canEdit, onCorrection }: FieldRowProps) {
+function FieldRow({ field, correction, canEdit, onCorrection, onEditingChange }: FieldRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const editorId = useId();
+  const editButton = useRef<HTMLButtonElement>(null);
+  function closeEditor() {
+    setEditing(false);
+    onEditingChange(false);
+    window.requestAnimationFrame(() => editButton.current?.focus());
+  }
   const currentValue = correction?.value ?? field.value;
   return (
     <div>
@@ -34,7 +41,7 @@ function FieldRow({ field, correction, canEdit, onCorrection }: FieldRowProps) {
         {!editing ? (
           <div className="field-actions">
             <button className="utility-button" type="button" disabled={!canEdit}
-              aria-label={`Edit ${field.label}`} onClick={() => { setDraft(currentValue); setEditing(true); }}>
+              ref={editButton} aria-label={`Edit ${field.label}`} onClick={() => { setDraft(currentValue); setEditing(true); onEditingChange(true); }}>
               Edit
             </button>
             {correction && (
@@ -47,14 +54,16 @@ function FieldRow({ field, correction, canEdit, onCorrection }: FieldRowProps) {
             event.preventDefault();
             if (!canEdit || draft === currentValue) return;
             onCorrection(draft);
-            setEditing(false);
+            closeEditor();
+          }} onKeyDown={(event) => {
+            if (event.key === "Escape") { event.preventDefault(); closeEditor(); }
           }}>
             <label htmlFor={editorId}>Value to use for {field.label}</label>
             <textarea id={editorId} rows={2} maxLength={maxCorrectionLength} value={draft}
               disabled={!canEdit} autoFocus onChange={(event) => setDraft(event.target.value)} />
             <div className="field-actions">
               <button className="utility-button" type="submit" disabled={!canEdit || draft === currentValue}>Save value</button>
-              <button className="utility-button" type="button" onClick={() => setEditing(false)}>Cancel</button>
+              <button className="utility-button" type="button" onClick={closeEditor}>Cancel</button>
             </div>
           </form>
         )}
@@ -63,11 +72,13 @@ function FieldRow({ field, correction, canEdit, onCorrection }: FieldRowProps) {
   );
 }
 
-export function FieldReview({ document, busy, onCorrection }: {
+export function FieldReview({ document, busy, onCorrection, onDraftChange }: {
   document: WorkspaceDocument;
   busy: boolean;
   onCorrection: (fieldKey: string, value: string | null) => void;
+  onDraftChange: (open: boolean) => void;
 }) {
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const { extraction } = document;
   const corrections = new Map(activeCorrections(document).map((item) => [item.fieldKey, item]));
   const canEdit = canEditFields(document) && !busy;
@@ -81,7 +92,11 @@ export function FieldReview({ document, busy, onCorrection }: {
           <dl className="field-list">
             {extraction.fields.map((field) => (
               <FieldRow key={JSON.stringify([document.sha256, extraction.template, field.key, field.value, field.status])}
-                field={field} correction={corrections.get(field.key)} canEdit={canEdit}
+                field={field} correction={corrections.get(field.key)} canEdit={canEdit && (editingKey === null || editingKey === field.key)}
+                onEditingChange={(open) => {
+                  setEditingKey(open ? field.key : null);
+                  onDraftChange(open);
+                }}
                 onCorrection={(value) => onCorrection(field.key, value)} />
             ))}
           </dl>

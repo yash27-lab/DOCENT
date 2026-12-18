@@ -5,6 +5,7 @@ import { countFingerprint } from "./summary";
 import { activeCorrections } from "../../shared/field-review";
 
 interface QueueFiltersProps {
+  disabled?: boolean;
   search: string;
   reviewFilter: ReviewFilter;
   sort: QueueSortOrder;
@@ -14,18 +15,18 @@ interface QueueFiltersProps {
   onSort: (value: QueueSortOrder) => void;
 }
 
-export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearch, onReviewFilter, onSort }: QueueFiltersProps) {
+export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearch, onReviewFilter, onSort, disabled }: QueueFiltersProps) {
   return (
     <div className="queue-filters">
       <div className="panel-toolbar">
         <label className="search-shell">
           <span className="search-label">Search documents</span>
-          <input className="search-input" type="search" maxLength={240} placeholder="Name, text, values, or notes"
+          <input className="search-input" disabled={disabled} type="search" maxLength={240} placeholder="Name, text, values, or notes"
             value={search} onChange={(event) => onSearch(event.target.value)} />
         </label>
         <label className="sort-shell">
           <span className="search-label">Sort</span>
-          <select className="sort-select" value={sort} onChange={(event) => onSort(event.target.value as QueueSortOrder)}>
+          <select className="sort-select" disabled={disabled} value={sort} onChange={(event) => onSort(event.target.value as QueueSortOrder)}>
             <option value="added">Recently added</option>
             <option value="name">File name</option>
             <option value="size">Largest first</option>
@@ -36,7 +37,7 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
       <div className="filter-chip-row" role="group" aria-label="Review status">
         {reviewFilterOptions.map((status) => (
           <button className={reviewFilter === status ? "filter-chip filter-chip-active" : "filter-chip"}
-            aria-pressed={reviewFilter === status} key={status} type="button" onClick={() => onReviewFilter(status)}>
+            aria-pressed={reviewFilter === status} disabled={disabled} key={status} type="button" onClick={() => onReviewFilter(status)}>
             {status}<span className="filter-chip-count">{reviewCounts.get(status) ?? 0}</span>
           </button>
         ))}
@@ -46,6 +47,7 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
 }
 
 interface QueueListProps {
+  locked?: boolean;
   documents: readonly WorkspaceDocument[];
   queueSize: number;
   selectedId: string | null;
@@ -62,9 +64,9 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function QueueList({ documents, queueSize, selectedId, fingerprints, onSelect, onAdd, canAdd, onReset }: QueueListProps) {
+export function QueueList({ documents, queueSize, selectedId, fingerprints, onSelect, onAdd, canAdd, onReset, locked }: QueueListProps) {
   function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
-    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    if (locked || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
     if (buttons.length === 0) return;
     event.preventDefault();
@@ -82,7 +84,7 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
         <strong>{queueSize > 0 ? "No matching documents" : "No documents yet"}</strong>
         <p>{queueSize > 0 ? "Try a different search or clear the filters." : "Add files or drop them here to start a review."}</p>
         {queueSize > 0
-          ? <button className="utility-button" type="button" onClick={onReset}>Clear filters</button>
+          ? <button className="utility-button" type="button" disabled={locked} onClick={onReset}>Clear filters</button>
           : <button className="utility-button" type="button" disabled={!canAdd} onClick={onAdd}>Add files</button>}
       </div>
     );
@@ -102,7 +104,7 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
         ].filter(Boolean);
         return (
           <li key={document.id}>
-            <button className={selected ? "queue-row queue-row-selected" : "queue-row"} aria-current={selected ? "true" : undefined}
+            <button className={selected ? "queue-row queue-row-selected" : "queue-row"} aria-current={selected ? "true" : undefined} disabled={locked}
               tabIndex={canTab ? 0 : -1} onClick={() => onSelect(document.id)} type="button">
               <span className="queue-file">
                 <strong>{document.name}</strong>
