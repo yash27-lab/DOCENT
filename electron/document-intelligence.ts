@@ -187,7 +187,8 @@ export function buildDocumentIntelligence(
 
   const source = `${previewText}\n${metadata.title}\n${metadata.subject}`;
   const pii = scanForPii(source);
-  const templateResult = buildTemplateExtraction(source);
+  // File metadata may help classify a document, but it is not field evidence.
+  const templateResult = buildTemplateExtraction(previewText);
 
   let documentClass = extension === "PDF" ? "General PDF" : "General document";
   let confidence = 42;

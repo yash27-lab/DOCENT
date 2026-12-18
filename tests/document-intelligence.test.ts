@@ -105,6 +105,14 @@ test("falls back safely for non-pdf documents", () => {
   assert.equal(result.extraction.template, null);
 });
 
+test("metadata cannot supply field values absent from the actual document text", () => {
+  const result = buildDocumentIntelligence("PDF", "This is an unrelated page of synthetic text.", {
+    title: "Invoice number: TITLE-ONLY Amount due 88.00", author:"", creator:"", producer:"", subject:"Bill to: DEMO"
+  });
+  assert.equal(result.extraction.template, null);
+  assert.equal(result.extraction.fields.length, 0);
+});
+
 test("classifies OCR-backed image documents when usable text is present", () => {
   const previewText = `
     Form W-9
