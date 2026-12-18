@@ -1,3 +1,5 @@
+import { isPlausibleDate } from "./extraction-templates";
+
 export type PiiCategory =
   | "Social Security number"
   | "Employer identification number"
@@ -228,14 +230,14 @@ function findEmailAddresses(text: string) {
 
 function findBirthDates(text: string) {
   const labeledDate =
-    /(date of birth|birth ?date|\bd\.?o\.?b\.?\b)[^\n\d]{0,40}(\d{1,2}[\/\- ]\d{1,2}[\/\- ]\d{2,4})/gi;
+    /\b(date of birth|birth ?date|d\.?o\.?b\.?)\b[^\n\d]{0,40}(\d{1,2}[\/\- ]\d{1,2}[\/\- ](?:\d{4}|\d{2}))(?![\d\/\-])/gi;
 
-  return collectMatches(text, labeledDate, (match) => ({
+  return collectMatches(text, labeledDate, (match) => isPlausibleDate(match[2]) ? ({
     category: "Date of birth",
     start: match.index,
     end: match.index + match[0].length,
     masked: "**/**/****"
-  }));
+  }) : null);
 }
 
 export function createEmptyPiiScan(): PiiScan {
