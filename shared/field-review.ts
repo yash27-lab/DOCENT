@@ -1,17 +1,22 @@
 import type { FieldCorrection, ReviewedFieldValue, WorkspaceDocument } from "./contracts";
 import { maxCorrectionLength } from "./limits";
+import { truncateText } from "./text";
 
 export function hasFingerprint(document: Pick<WorkspaceDocument, "sha256">): boolean {
   return /^[a-f0-9]{64}$/i.test(document.sha256);
 }
 
-export function canEditFields(document: WorkspaceDocument): boolean {
+function hasEditableSource(document: WorkspaceDocument): boolean {
   return document.status === "Parsed locally" && hasFingerprint(document) && Boolean(document.extraction.template);
+}
+
+export function canEditFields(document: WorkspaceDocument): boolean {
+  return hasEditableSource(document) && !document.review.requiresReinspection;
 }
 
 export function matchesFieldSource(document: WorkspaceDocument, correction: FieldCorrection): boolean {
   const field = document.extraction.fields.find((item) => item.key === correction.fieldKey);
-  return canEditFields(document) && field !== undefined &&
+  return hasEditableSource(document) && field !== undefined &&
     correction.sourceTemplate === document.extraction.template && correction.sourceSha256 === document.sha256 &&
     correction.sourceValue === field.value && correction.value !== field.value &&
     correction.value.length <= maxCorrectionLength && Number.isFinite(Date.parse(correction.correctedAt));
@@ -33,11 +38,11 @@ export function setFieldCorrection(
 ): WorkspaceDocument {
   const field = document.extraction.fields.find((item) => item.key === fieldKey);
   const template = document.extraction.template;
-  if (!template || !field || !canEditFields(document)) return document;
+  if (!template || !field || !canEditFields(document) || !Number.isFinite(Date.parse(correctedAt))) return document;
 
   const corrections = activeCorrections(document);
   const previous = corrections.find((item) => item.fieldKey === fieldKey);
-  const nextValue = value === null ? field.value : value.slice(0, maxCorrectionLength);
+  const nextValue = value === null ? field.value : truncateText(value, maxCorrectionLength);
   if (nextValue === (previous?.value ?? field.value)) return document;
   const next = corrections.filter((item) => item.fieldKey !== fieldKey);
   if (nextValue !== field.value) {
@@ -53,11 +58,12 @@ export function projectFieldValues(document: WorkspaceDocument): ReviewedFieldVa
   const corrections = new Map(activeCorrections(document).map((item) => [item.fieldKey, item]));
   return document.extraction.fields.map((field) => {
     const correction = corrections.get(field.key);
+    const found = field.status === "Extracted" && Boolean(field.value);
     return {
       fieldKey: field.key, label: field.label, sourceValue: field.value, sourceStatus: field.status,
       sourceValidation: field.validation, value: correction?.value ?? field.value,
-      valueSource: correction ? "Manual" : "Extracted",
-      valueValidation: correction ? "Not checked" : field.validation,
+      valueSource: correction ? "Manual" : found ? "Extracted" : "Not found",
+      valueValidation: correction || !found ? "Not checked" : field.validation,
       correctedAt: correction?.correctedAt ?? null
     };
   });

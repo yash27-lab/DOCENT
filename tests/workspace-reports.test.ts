@@ -56,3 +56,23 @@ test("approved-field export excludes pending and stale records and labels manual
   assert.match(csv, /Total,'=DEMO,Manual,Not checked,2026-12-17T04:49:00.000Z/);
   assert.ok(!csv.includes("unapproved.pdf") && !csv.includes("stale.pdf") && !csv.includes("45.00"));
 });
+
+test("approved exports distinguish missing fields from intentional blank edits", () => {
+  const edited = setFieldCorrection(invoiceFixture(),"total","","2026-12-18T00:00:00Z");
+  const approved = changeReviewStatus(edited,"Approved","2026-12-18T00:01:00Z");
+  const report = buildInspectionReport([approved],countFingerprints([approved]),"");
+  const field = report.documents[0].fieldValues.find(f=>f.fieldKey==="due_date");
+  assert.equal(field?.valueSource,"Not found");
+  const csv = buildApprovedFieldsCsv([approved]);
+  assert.match(csv,/Total,,Manual,Not checked,2026-12-18T00:01:00Z,Extracted,Valid/);
+  assert.match(csv,/Due date,,Not found,Not checked,2026-12-18T00:01:00Z,Missing,Not checked/);
+  assert.equal(escapeCsvValue("\u200b＝DEMO"),"'\u200b＝DEMO");
+});
+
+test("inspection summaries count partial OCR separately from completed OCR", () => {
+  const original = workspaceDocument("sample.pdf");
+  const file = {...original,ocr:{...original.ocr,status:"Partial" as const}};
+  const summary = buildInspectionReport([file],countFingerprints([file]),"").summary;
+  assert.equal(summary.ocrCompleted,0);
+  assert.equal(summary.ocrPartial,1);
+});

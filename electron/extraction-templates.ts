@@ -1,3 +1,5 @@
+import { truncateText } from "../shared/text";
+
 export type ExtractionFieldStatus = "Extracted" | "Detected label" | "Missing";
 
 export type ExtractionFieldValidation = "Valid" | "Suspect" | "Not checked";
@@ -89,8 +91,7 @@ export function isValidZipCode(value: string) {
 }
 
 function isValidPhoneNumber(value: string) {
-  const digits = value.replace(/\D/g, "");
-  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+  return /^(?:\+?1[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-]?)\d{3}[ .-]?\d{4}$/.test(value.trim());
 }
 
 function isValidEmailAddress(value: string) {
@@ -103,7 +104,7 @@ function isValidTaxYear(value: string) {
 }
 
 function isKnownFilingStatus(value: string) {
-  return /^(?:single|married filing jointly|married filing separately|head of household|qualifying (?:surviving spouse|widow(?:er)?))\b/i.test(
+  return /^(?:single|married filing jointly|married filing separately|head of household|qualifying (?:surviving spouse|widow(?:er)?))$/i.test(
     value.trim()
   );
 }
@@ -137,9 +138,9 @@ const w9Template: DocumentTemplate = {
     {
       key: "federalTaxClassification",
       label: "Federal tax classification",
-      valuePatterns: [/federal tax classification\s*[:\-]?\s*([^\n]{2,80})/i],
+      valuePatterns: [/federal tax classification[ \t]*[:\-]?[ \t]*([^\n]{2,80})/i],
       labelPatterns: [/federal tax classification/i],
-      guardPattern: /llc|other|exemptions|address/i
+      guardPattern: /\b(?:exemptions?|address|check one|select one)\b|\b(?:llc|individual|corporation|partnership)\b.*\b(?:corporation|partnership|other)\b/i
     },
     {
       key: "address",
@@ -158,7 +159,7 @@ const w9Template: DocumentTemplate = {
     {
       key: "tinNumber",
       label: "Taxpayer identification number",
-      valuePatterns: [/taxpayer identification number[^\n]*?[:\-]?\s*(\d{3}-\d{2}-\d{4}|\d{2}-\d{7}|\d{9})/i],
+      valuePatterns: [/taxpayer identification number[^\n]*?[:\-]?[ \t]*(?<![\d-])(\d{3}-\d{2}-\d{4}|\d{2}-\d{7}|\d{9})(?![\d-])/i],
       labelPatterns: [/taxpayer identification number|social security number|employer identification number/i],
       validator: isValidTin
     }
@@ -206,7 +207,7 @@ const irs1040Template: DocumentTemplate = {
     {
       key: "ssn",
       label: "Social Security number",
-      valuePatterns: [/your social security number\s*[:\-]?\s*(\d{3}-?\d{2}-?\d{4})/i],
+      valuePatterns: [/your social security number\s*[:\-]?\s*(?<![\d-])(\d{3}-?\d{2}-?\d{4})(?![\d-])/i],
       labelPatterns: [/your social security number/i],
       validator: isValidTin
     },
@@ -265,7 +266,7 @@ const uscisI9Template: DocumentTemplate = {
     {
       key: "ssn",
       label: "U.S. Social Security number",
-      valuePatterns: [/(?:u\.s\. )?social security number\s*[:\-]?\s*(\d{3}-?\d{2}-?\d{4})/i],
+      valuePatterns: [/(?:u\.s\. )?social security number\s*[:\-]?\s*(?<![\d-])(\d{3}-?\d{2}-?\d{4})(?![\d-])/i],
       labelPatterns: [/social security number/i],
       validator: isValidTin
     },
@@ -338,7 +339,7 @@ const cms1500Template: DocumentTemplate = {
     {
       key: "totalCharge",
       label: "Total charge",
-      valuePatterns: [/total charge\s*[:$]?\s*\$?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d+(?:\.\d{2})?)/i],
+      valuePatterns: [/total charge[ \t]*(?::[ \t]*|-[ \t]+)?\$?[ \t]*([+-]?\d[\d,.]*)(?![\w.,])/i],
       labelPatterns: [/total charge/i],
       validator: isValidCurrencyAmount
     }
@@ -390,7 +391,7 @@ const invoiceTemplate: DocumentTemplate = {
     {
       key: "amountDue",
       label: "Amount due",
-      valuePatterns: [/(?:amount due|balance due|total due)\s*[:\-]?\s*\$?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d+(?:\.\d{2})?)/i],
+      valuePatterns: [/(?:amount due|balance due|total due)[ \t]*(?::[ \t]*|-[ \t]+)?\$?[ \t]*([+-]?\d[\d,.]*)(?![\w.,])/i],
       labelPatterns: [/amount due|balance due|total due/i],
       validator: isValidCurrencyAmount
     }
@@ -427,6 +428,8 @@ export function scoreTemplate(template: DocumentTemplate, source: string) {
 
 export function detectTemplate(source: string): TemplateMatch | null {
   let best: TemplateMatch | null = null;
+  let bestAnchors = 0;
+  let ambiguous = false;
 
   for (const template of documentTemplates) {
     const { anchorHits, score } = scoreTemplate(template, source);
@@ -436,12 +439,16 @@ export function detectTemplate(source: string): TemplateMatch | null {
       continue;
     }
 
-    if (!best || score > best.score) {
+    if (!best || score > best.score || (score === best.score && anchorHits > bestAnchors)) {
       best = { template, score };
+      bestAnchors = anchorHits;
+      ambiguous = false;
+    } else if (score === best.score && anchorHits === bestAnchors) {
+      ambiguous = true;
     }
   }
 
-  return best;
+  return ambiguous ? null : best;
 }
 
 function extractFieldValue(rule: FieldRule, source: string) {
@@ -457,7 +464,7 @@ function extractFieldValue(rule: FieldRule, source: string) {
       continue;
     }
 
-    return value.slice(0, maxFieldValueLength).replace(/[\uD800-\uDBFF]$/, "");
+    return value;
   }
 
   return "";
@@ -465,12 +472,14 @@ function extractFieldValue(rule: FieldRule, source: string) {
 
 export function extractWithTemplate(template: DocumentTemplate, source: string): StructuredExtraction {
   const fields: ExtractionField[] = template.fields.map((rule) => {
-    const value = extractFieldValue(rule, source);
+    const captured = extractFieldValue(rule, source);
+    const value = truncateText(captured, maxFieldValueLength);
+    const truncated = captured.length > value.length;
     const labelDetected = rule.labelPatterns.some((pattern) => matchPattern(pattern, source));
 
     if (value) {
-      const validation: ExtractionFieldValidation = rule.validator
-        ? rule.validator(value)
+      const validation: ExtractionFieldValidation = truncated ? "Suspect" : rule.validator
+        ? rule.validator(captured)
           ? "Valid"
           : "Suspect"
         : "Not checked";

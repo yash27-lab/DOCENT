@@ -1,13 +1,16 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } from "electron";
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type WebContents } from "electron";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
-import { inspectionBatchSize, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
-import { existingDocumentPath, existingPreviewPath, getExtension, supportedDocumentExtensions } from "./document-paths";
+import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
+import { existingDocumentPath, existingPreviewPath, getExtension, isSupportedDocumentPath, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
+import { writeExportSafely } from "./export-target";
+import { readApprovedSources, verifyApprovedSources } from "./source-verification";
 import { createWorkspaceStore } from "./workspace-store";
+import { runInspectionBatch, inspectionProgressSink } from "./inspection-batch";
+import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
+import { hasReadableText, normalizeDocumentText, truncateText } from "../shared/text";
+import { fingerprintDocument } from "./document-snapshot";
 import type {
   DocumentInspection,
   InspectionProgress,
@@ -18,7 +21,7 @@ import { createEmptyPiiScan } from "./pii-detection";
 import {
   createDefaultOcrResult,
   isDirectImageOcrExtension,
-  ocrImageFile,
+  ocrImageBytes,
   ocrPdfPages,
   shouldRunPdfOcr,
   shutdownOcrWorker,
@@ -31,7 +34,6 @@ let mainWindow: BrowserWindow | null = null;
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const previewPages = 2;
-const maxPdfParseBytes = 15 * 1024 * 1024;
 const maxCsvExportBytes = 5 * 1024 * 1024;
 
 function getWorkspaceStatePath() {
@@ -40,10 +42,6 @@ function getWorkspaceStatePath() {
 
 function getOcrStorageRoot() {
   return path.join(app.getPath("userData"), "ocr");
-}
-
-function sendInspectionProgress(progress: InspectionProgress) {
-  mainWindow?.webContents.send("inspection:progress", progress);
 }
 
 function isSafeExternalUrl(rawUrl: string) {
@@ -61,10 +59,6 @@ function isAllowedNavigation(targetUrl: string) {
   }
 
   return targetUrl.startsWith("file://");
-}
-
-function normalizeText(text: string) {
-  return text.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function formatBytes(value: number) {
@@ -118,62 +112,17 @@ function buildErrorInspection(filePath: string, note: string): DocumentInspectio
   };
 }
 
-async function hashFile(filePath: string) {
-  return new Promise<string>((resolve, reject) => {
-    const hash = createHash("sha256");
-    const stream = createReadStream(filePath);
-
-    stream.on("data", (chunk) => {
-      hash.update(chunk);
-    });
-    stream.on("error", reject);
-    stream.on("end", () => {
-      resolve(hash.digest("hex"));
-    });
-  });
-}
-
-function sanitizeInspectablePaths(input: unknown, limit = inspectionBatchSize) {
-  if (!Array.isArray(input)) {
-    return [];
-  }
-
-  const uniquePaths = new Set<string>();
-
-  for (const entry of input) {
-    if (typeof entry !== "string") {
-      continue;
-    }
-
-    const trimmed = entry.trim();
-    if (!trimmed || !path.isAbsolute(trimmed)) {
-      continue;
-    }
-
-    if (!supportedDocumentExtensions.has(getExtension(trimmed))) {
-      continue;
-    }
-
-    uniquePaths.add(trimmed);
-
-    if (uniquePaths.size >= limit) {
-      break;
-    }
-  }
-
-  return [...uniquePaths];
-}
-
 const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
 
-async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number): Promise<DocumentInspection> {
-  const fileStats = await stat(filePath);
+async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number, reportProgress: (update: InspectionProgress) => void): Promise<DocumentInspection> {
   const extension = getExtension(filePath);
+  const captureLimit = extension === "PDF" ? maxPdfParseBytes : isDirectImageOcrExtension(extension) ? maxImageOcrBytes : 0;
+  const fileStats = await fingerprintDocument(filePath, captureLimit);
   const name = path.basename(filePath);
-  const sha256 = await hashFile(filePath);
+  const sha256 = fileStats.sha256;
   const ocrStorageRoot = getOcrStorageRoot();
   const emitOcrProgress = (progress: OcrProgressUpdate) => {
-    sendInspectionProgress({
+    reportProgress({
       stage: "Running OCR",
       currentFileIndex,
       totalFiles,
@@ -183,16 +132,6 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       ocrPageLimit: progress.ocrPageLimit
     });
   };
-
-  sendInspectionProgress({
-    stage: "Inspecting file",
-    currentFileIndex,
-    totalFiles,
-    fileName: name,
-    detail: "Inspecting document locally.",
-    ocrPage: null,
-    ocrPageLimit: null
-  });
 
   const base: DocumentInspection = {
     name,
@@ -231,11 +170,19 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     pii: createEmptyPiiScan()
   };
 
+  if (!sha256) {
+    return {
+      ...base,
+      note: `File exceeds the ${formatBytes(maxFingerprintBytes)} inspection limit. Only file details are available.`
+    };
+  }
+
   if (isDirectImageOcrExtension(extension)) {
-    const ocr = await ocrImageFile(filePath, fileStats.size, ocrStorageRoot, emitOcrProgress);
+    const ocr = await ocrImageBytes(fileStats.bytes, fileStats.size, ocrStorageRoot, emitOcrProgress);
     const intelligence = buildDocumentIntelligence(extension, ocr.textPreview, base.metadata);
 
     if (ocr.status === "Completed") {
+      const readable = hasReadableText(ocr.textPreview);
       return {
         ...base,
         parser: ocr.engine ?? "tesseract.js",
@@ -243,8 +190,8 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
         previewText: ocr.textPreview,
         previewPages: 1,
         extractedCharacters: ocr.extractedCharacters,
-        status: "Parsed locally",
-        note: ocr.note,
+        status: readable ? "Parsed locally" : "Metadata only",
+        note: readable ? ocr.note : "OCR did not recover readable text. File details are available.",
         ocr,
         analysis: intelligence.analysis,
         extraction: intelligence.extraction,
@@ -309,13 +256,17 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     };
   }
 
-  const fileBuffer = await readFile(filePath);
-  const parser = new PDFParse({ data: fileBuffer });
+  const fileBuffer = fileStats.bytes;
+  if (!fileBuffer) throw new Error("PDF snapshot is unavailable.");
+  let parser: PDFParse | undefined;
 
   try {
+    parser = new PDFParse({ data: new Uint8Array(fileBuffer) });
     const info = await parser.getInfo({ parsePageInfo: false });
-    const result = await parser.getText({ first: Math.min(info.total, previewPages) });
-    const parsedPreviewText = normalizeText(result.text).slice(0, previewCharacters);
+    const pageLimit = getTextPageLimit(info.total, previewPages);
+    const result = await parser.getText({ first: pageLimit, pageJoiner: "\n" });
+    const nativeText = normalizeDocumentText(result.text);
+    const parsedPreviewText = truncateText(nativeText, previewCharacters);
     const metadata: DocumentMetadata = {
       title: String(info.info?.Title ?? ""),
       author: String(info.info?.Author ?? ""),
@@ -324,25 +275,27 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       subject: String(info.info?.Subject ?? "")
     };
     const ocr = shouldRunPdfOcr(parsedPreviewText)
-      ? await ocrPdfPages(filePath, ocrStorageRoot, emitOcrProgress)
+      ? await ocrPdfPages(fileBuffer, ocrStorageRoot, emitOcrProgress)
       : {
           ...createDefaultOcrResult("OCR fallback not required. Extracted PDF text was strong enough for local analysis."),
           status: "Skipped" as const,
           source: "PDF OCR fallback"
         };
-    const previewText = ocr.status === "Completed" && ocr.textPreview ? ocr.textPreview : parsedPreviewText;
+    const { text: previewText, useOcr } = selectPdfPreview(parsedPreviewText, ocr);
+    const readable = hasReadableText(previewText);
     const intelligence = buildDocumentIntelligence(extension, previewText, metadata);
 
     return {
       ...base,
-      parser: ocr.status === "Completed" ? "pdf-parse 2.4.5 + tesseract.js 7.0.0" : "pdf-parse 2.4.5",
+      parser: useOcr ? "pdf-parse 2.4.5 + tesseract.js 7.0.0" : "pdf-parse 2.4.5",
       pageCount: info.total,
       previewText,
-      previewPages: ocr.status === "Completed" ? Math.max(1, ocr.pagesProcessed) : Math.min(info.total, previewPages),
-      extractedCharacters: ocr.status === "Completed" ? Math.max(result.text.length, ocr.extractedCharacters) : result.text.length,
-      status: "Parsed locally",
+      previewPages: useOcr ? ocr.pagesProcessed : pageLimit,
+      extractedCharacters: useOcr ? ocr.extractedCharacters : nativeText.length,
+      status: readable ? "Parsed locally" : "Metadata only",
       note:
-        ocr.status === "Completed"
+        !readable ? "No readable text was recovered. File details are available."
+        : useOcr
           ? `OCR read ${ocr.pagesProcessed} of ${info.total} ${info.total === 1 ? "page" : "pages"} on this device.`
           : `Read the first ${Math.min(info.total, previewPages)} ${Math.min(info.total, previewPages) === 1 ? "page" : "pages"} on this device.`,
       ocr,
@@ -353,9 +306,9 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown PDF parse error";
-    const ocr = await ocrPdfPages(filePath, ocrStorageRoot, emitOcrProgress);
+    const ocr = await ocrPdfPages(fileBuffer, ocrStorageRoot, emitOcrProgress);
 
-    if (ocr.status === "Completed" && ocr.textPreview) {
+    if ((ocr.status === "Completed" || ocr.status === "Partial") && hasReadableText(ocr.textPreview)) {
       const intelligence = buildDocumentIntelligence(extension, ocr.textPreview, base.metadata);
 
       return {
@@ -394,7 +347,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       }
     };
   } finally {
-    await parser.destroy().catch(() => undefined);
+    await parser?.destroy().catch(() => undefined);
   }
 }
 
@@ -409,38 +362,9 @@ function enqueueInspection<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function inspectDocuments(filePaths: string[]) {
-  const results: DocumentInspection[] = [];
-  const totalFiles = filePaths.length;
-
-  for (const [index, filePath] of filePaths.entries()) {
-    try {
-      const fileStats = await stat(filePath);
-      if (!fileStats.isFile()) {
-        results.push(buildErrorInspection(filePath, "Inspection failed: path is not a regular file."));
-        continue;
-      }
-
-      results.push(await inspectDocument(filePath, index + 1, totalFiles));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown inspection failure";
-      results.push(buildErrorInspection(filePath, `Inspection failed: ${message}`));
-    }
-  }
-
-  if (totalFiles > 0) {
-    sendInspectionProgress({
-      stage: "Completed",
-      currentFileIndex: totalFiles,
-      totalFiles,
-      fileName: path.basename(filePaths[totalFiles - 1]),
-      detail: `Inspection completed for ${totalFiles} document(s).`,
-      ocrPage: null,
-      ocrPageLimit: null
-    });
-  }
-
-  return results;
+async function inspectDocuments(filePaths: string[], sender: WebContents) {
+  const progress = inspectionProgressSink(sender);
+  return runInspectionBatch(filePaths, (file, index, total) => inspectDocument(file, index, total, progress), buildErrorInspection, progress);
 }
 
 async function createWindow() {
@@ -479,6 +403,7 @@ async function createWindow() {
   });
 
   const closingWindow = mainWindow;
+  closingWindow.on("closed", () => { if (mainWindow === closingWindow) mainWindow = null; });
   closingWindow.webContents.on("will-prevent-unload", (event) => {
     const choice = dialog.showMessageBoxSync(closingWindow, {
       type: "warning",
@@ -534,7 +459,7 @@ app.on("window-all-closed", () => {
   }
 });
 
-app.on("before-quit", () => {
+app.on("will-quit", () => {
   void shutdownOcrWorker();
 });
 
@@ -555,8 +480,8 @@ ipcMain.handle("app:open-external", async (_event, url: string) => {
   return true;
 });
 
-ipcMain.handle("documents:pick", async () => {
-  const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+ipcMain.handle("documents:pick", async (event) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow) {
     return [];
   }
@@ -579,11 +504,11 @@ ipcMain.handle("documents:pick", async () => {
   if (result.filePaths.length > maxWorkspaceDocuments) {
     throw new Error(`Select no more than ${maxWorkspaceDocuments} files at a time.`);
   }
-  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments)));
+  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments), event.sender));
 });
 
-ipcMain.handle("documents:inspect", async (_event, filePaths: unknown) =>
-  enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(filePaths)))
+ipcMain.handle("documents:inspect", async (event, filePaths: unknown) =>
+  enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(filePaths, inspectionBatchSize), event.sender))
 );
 
 ipcMain.handle("documents:reveal", async (_event, filePath: unknown) => {
@@ -599,11 +524,14 @@ ipcMain.handle("documents:open-source", async (_event, filePath: unknown) => {
   return (await shell.openPath(file)) === "";
 });
 
-ipcMain.handle("documents:export-report", async (_event, report: InspectionReport) => {
-  const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-  if (!targetWindow) {
-    return { saved: false };
+ipcMain.handle("documents:export-report", async (event, report: InspectionReport) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!targetWindow || !report || !Array.isArray(report.documents) || report.documents.length > maxWorkspaceDocuments ||
+      !report.documents.every((item) => item && isSupportedDocumentPath(item.path))) {
+    return { saved: false, error: "Invalid inspection report." };
   }
+  const contents = `${JSON.stringify(report, null, 2)}\n`;
+  if (Buffer.byteLength(contents, "utf8") > maxWorkspaceBytes) return { saved: false, error: "The report exceeds the local export limit." };
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const result = await dialog.showSaveDialog(targetWindow, {
@@ -611,25 +539,20 @@ ipcMain.handle("documents:export-report", async (_event, report: InspectionRepor
     defaultPath: path.join(app.getPath("documents"), `docent-inspection-report-${timestamp}.json`),
     filters: [{ name: "JSON", extensions: ["json"] }]
   });
+  if (result.canceled || !result.filePath) return { saved: false };
 
-  if (result.canceled || !result.filePath) {
-    return { saved: false };
-  }
-
-  await writeFile(result.filePath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-
-  return {
-    saved: true,
-    path: result.filePath
-  };
+  await writeExportSafely(result.filePath, contents, [getWorkspaceStatePath(), ...report.documents.map(item => item.path)]);
+  return { saved: true, path: result.filePath };
 });
 
-ipcMain.handle("documents:export-csv", async (_event, csv: unknown, kind: unknown = "queue") => {
-  const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-  if (!targetWindow || (kind !== "queue" && kind !== "approved-fields") ||
-    typeof csv !== "string" || !csv.trim() || Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) {
-    return { saved: false };
+ipcMain.handle("documents:export-csv", async (event, csv: unknown, kind: unknown = "queue", protectedPaths: unknown = [], approvedSources: unknown = []) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!targetWindow || (kind !== "queue" && kind !== "approved-fields") || typeof csv !== "string" || !csv.trim() ||
+      !Array.isArray(protectedPaths) || protectedPaths.length > maxWorkspaceDocuments || !protectedPaths.every(isSupportedDocumentPath)) {
+    return { saved: false, error: "Invalid CSV export." };
   }
+  if (Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) return { saved: false, error: "The CSV exceeds the local export limit." };
+  const sources = kind === "approved-fields" ? readApprovedSources(approvedSources) : [];
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const result = await dialog.showSaveDialog(targetWindow, {
@@ -637,17 +560,14 @@ ipcMain.handle("documents:export-csv", async (_event, csv: unknown, kind: unknow
     defaultPath: path.join(app.getPath("documents"), `docent-${kind === "approved-fields" ? "approved-fields" : "queue-summary"}-${timestamp}.csv`),
     filters: [{ name: "CSV", extensions: ["csv"] }]
   });
+  if (result.canceled || !result.filePath) return { saved: false };
 
-  if (result.canceled || !result.filePath) {
-    return { saved: false };
+  const sourceProblems = await verifyApprovedSources(sources);
+  if (sourceProblems.length) {
+    return { saved: false, error: "Approved files have changed or cannot be read. Inspect them again before exporting.", sourceProblems };
   }
-
-  await writeFile(result.filePath, csv, "utf8");
-
-  return {
-    saved: true,
-    path: result.filePath
-  };
+  await writeExportSafely(result.filePath, csv, [getWorkspaceStatePath(), ...protectedPaths, ...sources.map(source => source.path)]);
+  return { saved: true, path: result.filePath };
 });
 
 ipcMain.handle("workspace:load", async () => workspaceStore.load());

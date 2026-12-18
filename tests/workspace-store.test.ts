@@ -50,3 +50,15 @@ test("a failed save does not block future successful saves", async (context) => 
   await store.save(state("recovered"));
   assert.deepEqual(await store.load(), state("recovered"));
 });
+
+test("oversized workspace data is refused without replacing the last saved snapshot", async (context) => {
+  const {file} = await fixture(context);
+  const contents = JSON.stringify(state("saved"),null,2)+"\n";
+  const store = createWorkspaceStore(()=>file,(value)=>value as WorkspaceState, Buffer.byteLength(contents));
+  await store.save(state("saved"));
+  await assert.rejects(store.save(state("x".repeat(5000))), /limit/);
+  assert.equal(await readFile(file,"utf8"), contents);
+  await writeFile(file,"x".repeat(5000));
+  await assert.rejects(store.load(),/limit/);
+  assert.equal((await readFile(file)).length,5000);
+});

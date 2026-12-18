@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
-import type { CsvExportKind, DocentBridge, InspectionProgress, InspectionReport, WorkspaceState } from "../shared/contracts";
+import type { ApprovedSource, CsvExportKind, DocentBridge, InspectionProgress, InspectionReport, WorkspaceState } from "../shared/contracts";
 
 const docent = {
   getMetadata: () => ipcRenderer.invoke("app:get-metadata"),
@@ -22,7 +22,7 @@ const docent = {
   revealDocument: (path: string) => ipcRenderer.invoke("documents:reveal", path),
   openSource: (path: string) => ipcRenderer.invoke("documents:open-source", path),
   exportReport: (report: InspectionReport) => ipcRenderer.invoke("documents:export-report", report),
-  exportCsv: (csv: string, kind: CsvExportKind = "queue") => ipcRenderer.invoke("documents:export-csv", csv, kind),
+  exportCsv: (csv: string, kind: CsvExportKind = "queue", sourcePaths: string[] = [], approvedSources: ApprovedSource[] = []) => ipcRenderer.invoke("documents:export-csv", csv, kind, sourcePaths, approvedSources),
   loadWorkspace: () => ipcRenderer.invoke("workspace:load"),
   saveWorkspace: (state: WorkspaceState) => ipcRenderer.invoke("workspace:save", state)
 } satisfies DocentBridge;

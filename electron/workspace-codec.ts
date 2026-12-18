@@ -1,10 +1,12 @@
 import path from "node:path";
+import { truncateText } from "../shared/text";
 import { maxCorrectionLength, maxReviewNotesLength, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
 import type { FieldCorrection, ReviewReason, ReviewRecord, ReviewStatus, WorkspaceDocument, WorkspaceState } from "../shared/contracts";
 import { hasFingerprint, matchesFieldSource } from "../shared/field-review";
 import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "./document-intelligence";
 import { sanitizeOcrResult } from "./local-ocr";
-import { createEmptyPiiScan } from "./pii-detection";
+import { createEmptyPiiScan, riskFromFindings, type PiiCategory } from "./pii-detection";
+import { countOr, nullableCount } from "../shared/counts";
 import { getExtension, isSupportedDocumentPath } from "./document-paths";
 import { defaultWorkspaceView, queueSortOrders, reviewFilterOptions, type WorkspaceView } from "../shared/review-options";
 
@@ -17,14 +19,10 @@ function asString(value: unknown, fallback = "", maxLength = 2000) {
     return fallback;
   }
 
-  return value.slice(0, maxLength);
+  return truncateText(value, maxLength);
 }
 
 function asNumber(value: unknown, fallback = 0) {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function asNullableNumber(value: unknown, fallback: number | null = null) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
@@ -36,7 +34,7 @@ function asStringArray(value: unknown, maxItems = 16, maxLength = 180) {
   return value
     .filter((entry): entry is string => typeof entry === "string")
     .slice(0, maxItems)
-    .map((entry) => entry.slice(0, maxLength));
+    .map((entry) => truncateText(entry, maxLength));
 }
 
 function createDefaultReviewState(): ReviewRecord {
@@ -67,7 +65,7 @@ function sanitizeReviewState(value: unknown): ReviewRecord {
   };
 }
 
-const reviewReasons = new Set<ReviewReason>(["Fields edited", "File changed", "Inspection failed", "Extraction changed"]);
+const reviewReasons = new Set<ReviewReason>(["Fields edited", "File changed", "Inspection failed", "Extraction changed", "Source check failed"]);
 
 function readCorrections(document: WorkspaceDocument, input: unknown) {
   const corrections: FieldCorrection[] = [];
@@ -102,6 +100,9 @@ function restoreReview(document: WorkspaceDocument, input: unknown): ReviewRecor
   if (isRecord(input)) {
     if (input.recheckReason && review.status === "Needs review" && reviewReasons.has(input.recheckReason as ReviewReason)) {
       review = { ...review, recheckReason: input.recheckReason as ReviewReason };
+    }
+    if (input.requiresReinspection === true) {
+      review = { ...review, status: "Needs review", reviewedAt: null, recheckReason: "Source check failed", requiresReinspection: true };
     }
     if (input.corrections !== undefined) {
       const { corrections, invalid } = readCorrections(document, input.corrections);
@@ -160,39 +161,41 @@ function sanitizeAnalysis(value: unknown): DocumentAnalysis {
   };
 }
 
-function sanitizeExtraction(value: unknown): StructuredExtraction {
-  if (!isRecord(value)) {
-    return {
-      template: null,
-      summary: "No structured extraction was available for this document.",
-      fields: []
-    };
+function sanitizeExtraction(value: unknown): { extraction: StructuredExtraction; invalid: boolean } {
+  if (!isRecord(value)) return {
+    extraction: {template: null, summary: "No structured extraction was available for this document.", fields: []}, invalid: false
+  };
+
+  const template = typeof value.template === "string" ? asString(value.template, "", 120) || null : null;
+  const fields: StructuredExtraction["fields"] = [];
+  const seen = new Set<string>();
+  const input = Array.isArray(value.fields) ? value.fields : [];
+  let invalid = input.length > 24 || (!template && input.length > 0);
+  for (const field of input.slice(0, 24)) {
+    if (!isRecord(field) || typeof field.key !== "string" || !field.key.trim() || field.key.length > 80 || seen.has(field.key)) {
+      invalid = true;
+      continue;
+    }
+    if (!template) continue;
+    seen.add(field.key);
+    const sourceValue = typeof field.value === "string" ? field.value : "";
+    const value = truncateText(sourceValue, 200);
+    const extracted = field.status === "Extracted" && Boolean(value.trim());
+    const status = extracted ? "Extracted" : field.status === "Missing" ? "Missing" : "Detected label";
+    if (status !== field.status || (!extracted && sourceValue) || value !== sourceValue) invalid = true;
+    fields.push({
+      key: field.key, label: asString(field.label, "Field", 120),
+      value: extracted ? value : "",
+      confidence: extracted ? Math.max(0, Math.min(100, asNumber(field.confidence))) : status === "Missing" ? 0 : 36,
+      status,
+      validation: !extracted ? "Not checked" : value !== sourceValue ? "Suspect"
+        : field.validation === "Valid" || field.validation === "Suspect" ? field.validation : "Not checked"
+    });
   }
 
-  const fields: StructuredExtraction["fields"] = Array.isArray(value.fields)
-    ? value.fields
-        .filter((entry): entry is Record<string, unknown> => isRecord(entry))
-        .slice(0, 24)
-        .map((field) => ({
-          key: asString(field.key, "field", 80),
-          label: asString(field.label, "Field", 120),
-          value: asString(field.value, "", 200),
-          confidence: Math.max(0, Math.min(100, asNumber(field.confidence, 0))),
-          status: (
-            field.status === "Extracted" || field.status === "Detected label" || field.status === "Missing"
-              ? field.status
-              : "Missing"
-          ) as "Extracted" | "Detected label" | "Missing",
-          validation: (
-            field.validation === "Valid" || field.validation === "Suspect" ? field.validation : "Not checked"
-          ) as "Valid" | "Suspect" | "Not checked"
-        }))
-    : [];
-
   return {
-    template: typeof value.template === "string" ? value.template.slice(0, 120) : null,
-    summary: asString(value.summary, "No structured extraction was available for this document.", 600),
-    fields
+    extraction: { template, summary: asString(value.summary, "No structured extraction was available for this document.", 600), fields },
+    invalid
   };
 }
 
@@ -206,26 +209,34 @@ const piiCategories = new Set([
   "Date of birth"
 ]);
 
+const maskedExamples: Record<PiiCategory, RegExp> = {
+  "Social Security number": /^\*\*\*-\*\*-\d{4}$/,
+  "Employer identification number": /^\*\*-\*\*\*\d{4}$/,
+  "Credit card number": /^\*\*\*\* \d{4}$/,
+  "Bank routing number": /^\*{5}\d{4}$/,
+  "Email address": /^[a-z0-9]\*\*\*@[a-z0-9.-]+$/i,
+  "Phone number": /^\(\*\*\*\) \*\*\*-\d{4}$/,
+  "Date of birth": /^\*\*\/\*\*\/\*\*\*\*$/
+};
+
 function sanitizePiiScan(value: unknown): PiiScan {
-  if (!isRecord(value)) {
-    return createEmptyPiiScan();
+  if (!isRecord(value)) return createEmptyPiiScan();
+  const categories = new Map<PiiCategory, PiiScan["findings"][number]>();
+  for (const entry of Array.isArray(value.findings) ? value.findings.slice(0, 16) : []) {
+    if (!isRecord(entry) || typeof entry.category !== "string" || !piiCategories.has(entry.category)) continue;
+    const category = entry.category as PiiCategory;
+    const count = countOr(entry.count);
+    if (!count) continue;
+    const previous = categories.get(category);
+    const examples = [...new Set([...(previous?.examples ?? []), ...asStringArray(entry.examples, 3, 80)
+      .filter((example) => maskedExamples[category].test(example))])].slice(0, 3);
+    categories.set(category, { category, count: Math.max(previous?.count ?? 0, count), examples });
   }
-
-  const findings: PiiScan["findings"] = Array.isArray(value.findings)
-    ? value.findings
-        .filter((entry): entry is Record<string, unknown> => isRecord(entry))
-        .filter((entry) => typeof entry.category === "string" && piiCategories.has(entry.category))
-        .slice(0, 16)
-        .map((entry) => ({
-          category: entry.category as PiiScan["findings"][number]["category"],
-          count: Math.max(0, Math.round(asNumber(entry.count, 0))),
-          examples: asStringArray(entry.examples, 3, 80)
-        }))
-    : [];
-
+  const findings = [...categories.values()];
+  const computedRisk = riskFromFindings(findings);
   return {
-    riskLevel: value.riskLevel === "High" || value.riskLevel === "Low" ? value.riskLevel : "None",
-    totalMatches: Math.max(0, Math.round(asNumber(value.totalMatches, 0))),
+    riskLevel: value.riskLevel === "High" || computedRisk === "High" ? "High" : computedRisk === "Low" || value.riskLevel === "Low" ? "Low" : "None",
+    totalMatches: findings.reduce((sum, item) => Math.min(Number.MAX_SAFE_INTEGER, sum + item.count), 0),
     findings
   };
 }
@@ -240,19 +251,20 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     return null;
   }
 
+  const decodedExtraction = sanitizeExtraction(value.extraction);
   const document: WorkspaceDocument = {
     id: filePath,
     name: asString(value.name, path.basename(filePath), 240),
     path: filePath,
     extension: getExtension(filePath),
-    fileSizeBytes: Math.max(0, asNumber(value.fileSizeBytes, 0)),
+    fileSizeBytes: countOr(value.fileSizeBytes),
     modifiedAt: asString(value.modifiedAt, "", 80),
-    sha256: asString(value.sha256, "", 128),
+    sha256: typeof value.sha256 === "string" && /^[a-f0-9]{64}$/i.test(value.sha256) ? value.sha256.toLowerCase() : "",
     parser: asString(value.parser, "Filesystem only", 120),
-    pageCount: asNullableNumber(value.pageCount),
+    pageCount: nullableCount(value.pageCount),
     previewText: asString(value.previewText, "", previewCharacters),
-    previewPages: Math.max(0, asNumber(value.previewPages, 0)),
-    extractedCharacters: Math.max(0, asNumber(value.extractedCharacters, 0)),
+    previewPages: Math.min(countOr(value.previewPages), nullableCount(value.pageCount) ?? Number.MAX_SAFE_INTEGER),
+    extractedCharacters: countOr(value.extractedCharacters),
     status:
       value.status === "Parsed locally" || value.status === "Metadata only" || value.status === "Error"
         ? value.status
@@ -261,11 +273,16 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     ocr: sanitizeOcrResult(value.ocr),
     metadata: sanitizeMetadata(value.metadata),
     analysis: sanitizeAnalysis(value.analysis),
-    extraction: sanitizeExtraction(value.extraction),
+    extraction: decodedExtraction.extraction,
     pii: sanitizePiiScan(value.pii),
     review: sanitizeReviewState(value.review)
   };
-  return { ...document, review: restoreReview(document, value.review) };
+  if (document.pii.riskLevel === "High") document.analysis.sensitivity = "Restricted";
+  const review = restoreReview(document, value.review);
+  return { ...document, review: decodedExtraction.invalid
+    ? { ...review, status: "Needs review", reviewedAt: null, recheckReason: "Extraction changed", corrections: [] }
+    : review
+  };
 }
 
 function sanitizeWorkspaceView(input: unknown, documents: readonly WorkspaceDocument[]): WorkspaceView {

@@ -97,3 +97,8 @@ test("counts repeated identifiers and caps stored examples", () => {
   assert.equal(finding.count, 4);
   assert.equal(finding.examples.length, 3);
 });
+
+test("an all-zero routing placeholder is not reported as a real candidate", () => {
+  assert.equal(isValidAbaRoutingNumber("000000000"),false);
+  assert.equal(findingFor("Routing: 000000000","Bank routing number"),undefined);
+});

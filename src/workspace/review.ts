@@ -1,20 +1,21 @@
 import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { maxReviewNotesLength } from "../../shared/limits";
+import { truncateText } from "../../shared/text";
 import { hasFingerprint } from "../../shared/field-review";
 
 export function canApprove(document: WorkspaceDocument): boolean {
-  return document.status !== "Error" && hasFingerprint(document);
+  return document.status !== "Error" && hasFingerprint(document) && !document.review.requiresReinspection;
 }
 
 export function changeReviewStatus(document: WorkspaceDocument, status: ReviewStatus, decidedAt: string): WorkspaceDocument {
-  if (document.review.status === status || (status === "Approved" && !canApprove(document))) return document;
+  if (document.review.requiresReinspection || document.review.status === status || (status === "Approved" && !canApprove(document))) return document;
   const { recheckReason: _reason, ...previous } = document.review;
   const review = { ...previous, status, reviewedAt: status === "Pending" ? null : decidedAt };
   return { ...document, review };
 }
 
 export function changeReviewNotes(document: WorkspaceDocument, notes: string): WorkspaceDocument {
-  const boundedNotes = notes.slice(0, maxReviewNotesLength);
+  const boundedNotes = truncateText(notes, maxReviewNotesLength);
   if (document.review.notes === boundedNotes) return document;
   return { ...document, review: { ...document.review, notes: boundedNotes } };
 }

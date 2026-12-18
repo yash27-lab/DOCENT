@@ -8,7 +8,7 @@ import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
 import { extractDroppedPaths, describeReinspection } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
-import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
+import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
 import { nextReviewDocument, visibleDocuments, type ReviewFilter } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
@@ -37,12 +37,13 @@ function formatInspectionProgress(progress: InspectionProgress | null) {
 }
 
 export default function App() {
+  const [fieldDraftOpen, setFieldDraftOpen] = useState(false);
   const {
     queue, setQueue, filterValue, setFilterValue,
     selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder,
     ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry,
     dirty, saveFailed, saveLabel, saveNow
-  } = useWorkspace(window.docent);
+  } = useWorkspace(window.docent, fieldDraftOpen);
   const [confirmClear, setConfirmClear] = useState(false);
   const { busy: isRunning, progress: inspectionProgress, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
@@ -133,8 +134,15 @@ export default function App() {
         ? await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue))
         : await window.docent.exportCsv(kind === "approved-fields"
           ? buildApprovedFieldsCsv(queue)
-          : buildQueueCsv(queue, duplicateFingerprintCounts), kind);
-      setStatusMessage(result.saved ? (result.path ? `Export saved to ${result.path}` : "Export saved.") : "Export canceled.");
+          : buildQueueCsv(queue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
+          kind === "approved-fields" ? approvedFieldDocuments(queue).map(({path, sha256}) => ({path, sha256})) : []);
+      if (result.sourceProblems?.length) {
+        setQueue(current => markUnverifiedSources(current, result.sourceProblems!));
+        setReviewFilter("Needs review");
+        setFilterValue("");
+        setSelectedDocumentId(result.sourceProblems[0].path);
+      }
+      setStatusMessage(result.saved ? (result.path ? `Export saved to ${result.path}` : "Export saved.") : result.error ?? "Export canceled.");
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Could not save the export."));
     } finally {
@@ -206,7 +214,7 @@ export default function App() {
   }
 
   function handleFieldCorrection(fieldKey: string, value: string | null) {
-    if (!selectedDocument || !canInspect) return;
+    if (!selectedDocument || !canOperate) return;
     const correctedAt = new Date().toISOString();
     setQueue((current) => updateDocument(current, selectedDocument.id, (document) =>
       setFieldCorrection(document, fieldKey, value, correctedAt)
@@ -219,6 +227,7 @@ export default function App() {
     }
 
     event.preventDefault();
+    if (!canInspect) return;
     dragDepthRef.current += 1;
     setIsDropTargetActive(true);
   }
@@ -229,7 +238,7 @@ export default function App() {
     }
 
     event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
+    event.dataTransfer.dropEffect = canInspect ? "copy" : "none";
   }
 
   function handleQueueDragLeave(event: DragEvent<HTMLElement>) {
@@ -285,7 +294,8 @@ export default function App() {
   const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
   const nextReview = nextReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
-  const canInspect = workspaceReady && !isRunning && !isExporting;
+  const canOperate = workspaceReady && !isRunning && !isExporting;
+  const canInspect = canOperate && !fieldDraftOpen;
   const canExport = canInspect && queue.length > 0;
   const inspectionProgressLabel = formatInspectionProgress(inspectionProgress);
   function focusReview() {
@@ -307,8 +317,8 @@ export default function App() {
           <h1>DOCENT</h1>
         </div>
         <div className="header-actions">
-          {saveLabel && <span className="save-label" role="status" data-unsaved={dirty}>{saveLabel}</span>}
-          {dirty && !saveFailed && <button className="utility-button" type="button" onClick={saveNow}>Save now</button>}
+          {saveLabel && <span className="save-label" role="status" data-unsaved={dirty || fieldDraftOpen}>{fieldDraftOpen ? "Unfinished field edit" : saveLabel}</span>}
+          {dirty && !saveFailed && !fieldDraftOpen && <button className="utility-button" type="button" onClick={saveNow}>Save now</button>}
           <details className="menu help-menu">
           <summary>About</summary>
           <div className="menu-card">
@@ -332,7 +342,7 @@ export default function App() {
             <details className="menu export-menu">
               <summary>Export</summary>
               <div className="menu-card">
-                <p>Exports include the full queue, even when a filter is active.</p>
+                <p>Queue reports include all files. The approved-fields CSV includes only approved records.</p>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("queue")}>Queue summary (.csv)</button>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("report")}>Inspection report (.json)</button>
                 <button className="utility-button" type="button" disabled={!canExport || !approvedExportCount}
@@ -359,10 +369,11 @@ export default function App() {
         )}
         <div className="announcements" role="status" aria-atomic="true">
           {workspaceLoading && <p>Opening saved queue…</p>}
+          {fieldDraftOpen && <p>Save or cancel the field edit before moving to another document.</p>}
           {isRunning && (
             <p>{inspectionProgress ? <><strong>{inspectionProgressLabel}</strong> · {inspectionProgress.fileName} · {inspectionProgress.detail}</> : "Preparing files…"}</p>
           )}
-          {isExporting && <p>Saving report…</p>}
+          {isExporting && <p>Preparing and saving export…</p>}
           {!isRunning && statusMessage && <p>{statusMessage}</p>}
         </div>
 
@@ -375,7 +386,7 @@ export default function App() {
                 <p>{isDropTargetActive ? "Drop to inspect" : `${filteredQueue.length} of ${queue.length} shown`}</p>
               </div>
               <div className="queue-actions">
-                <button className="utility-button" type="button" disabled={!nextReview}
+                <button className="utility-button" type="button" disabled={!nextReview || fieldDraftOpen}
                   onClick={() => {
                     if (nextReview) {
                       setSelectedDocumentId(nextReview.id);
@@ -395,15 +406,15 @@ export default function App() {
                 <button className="utility-button utility-button-danger" type="button" disabled={!canInspect} onClick={handleClearQueue}>Remove all</button>
               </div>
             )}
-            <QueueFilters search={filterValue} reviewFilter={reviewFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
+            <QueueFilters disabled={fieldDraftOpen || !workspaceReady} search={filterValue} reviewFilter={reviewFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
               onSearch={setFilterValue} onReviewFilter={setReviewFilter} onSort={setSortOrder} />
-            <QueueList documents={filteredQueue} queueSize={queue.length} selectedId={selectedDocument?.id ?? null}
+            <QueueList locked={fieldDraftOpen} documents={filteredQueue} queueSize={queue.length} selectedId={selectedDocument?.id ?? null}
               fingerprints={duplicateFingerprintCounts} onSelect={setSelectedDocumentId} onAdd={handlePickDocuments}
               canAdd={canInspect} onReset={resetFilters} />
           </article>
 
           <DocumentPane key={selectedDocument?.id ?? "empty"} document={selectedDocument} duplicateCount={selectedDuplicateCount}
-            busy={!canInspect} onReviewStatus={handleReviewStatusChange} onNotes={handleReviewNotesChange}
+            busy={!canOperate} draftOpen={fieldDraftOpen} onDraftChange={setFieldDraftOpen} onReviewStatus={handleReviewStatusChange} onNotes={handleReviewNotesChange}
             onCorrection={handleFieldCorrection}
             onInspect={() => selectedDocument && handleReinspect([selectedDocument.path])}
             onOpenSource={handleOpenSource} onReveal={handleRevealSelected} onRemove={handleRemoveSelected} />

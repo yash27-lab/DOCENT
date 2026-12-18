@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { existingDocumentPath, existingPreviewPath } from "../electron/document-paths";
+import { existingDocumentPath, existingPreviewPath, sanitizeInspectablePaths } from "../electron/document-paths";
 
 test("opening source files is limited to supported local file paths", async (context) => {
   const root = await mkdtemp(join(tmpdir(), "docent-paths-"));
@@ -22,4 +22,10 @@ test("opening source files is limited to supported local file paths", async (con
   assert.equal(await existingPreviewPath(directory), null);
   assert.equal(await existingPreviewPath(join(root, "missing.pdf")), null);
   assert.equal(await existingPreviewPath("https://example.invalid/sample.pdf"), null);
+});
+
+test("path intake preserves exact names and rejects overflow instead of silently losing files", () => {
+  assert.deepEqual(sanitizeInspectablePaths(["/files/a b.pdf", "/files/a b.pdf", "relative.pdf", "/files/b\0.pdf", "/files/other.docx"], 2),
+    ["/files/a b.pdf", "/files/other.docx"]);
+  assert.throws(() => sanitizeInspectablePaths(["/a.pdf", "/b.pdf"], 1), /at most 1/);
 });

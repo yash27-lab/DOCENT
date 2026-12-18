@@ -105,6 +105,21 @@ test("falls back safely for non-pdf documents", () => {
   assert.equal(result.extraction.template, null);
 });
 
+test("unrelated word fragments do not produce invented classifications or restricted handling", () => {
+  const result = buildDocumentIntelligence("PDF", "An impatient reader will update the platform information. The neighborhood has contractile fibers.", emptyMetadata);
+  assert.equal(result.analysis.documentClass, "General PDF");
+  assert.equal(result.analysis.sensitivity, "Standard");
+  assert.deepEqual(result.analysis.signals, []);
+});
+
+test("metadata cannot supply field values absent from the actual document text", () => {
+  const result = buildDocumentIntelligence("PDF", "This is an unrelated page of synthetic text.", {
+    title: "Invoice number: TITLE-ONLY Amount due 88.00", author:"", creator:"", producer:"", subject:"Bill to: DEMO"
+  });
+  assert.equal(result.extraction.template, null);
+  assert.equal(result.extraction.fields.length, 0);
+});
+
 test("classifies OCR-backed image documents when usable text is present", () => {
   const previewText = `
     Form W-9
@@ -173,4 +188,10 @@ test("keeps clean business text at standard sensitivity with no findings", () =>
 
   assert.equal(result.pii.riskLevel, "None");
   assert.equal(result.analysis.sensitivity, "Standard");
+});
+
+test("punctuation and parser page labels do not make an unreadable scan standard sensitivity", () => {
+  const result = buildDocumentIntelligence("PDF", "!?\n-- 1 of 1 --", { title: "", author: "", creator: "", producer: "", subject: "" });
+  assert.equal(result.analysis.sensitivity, "Unknown");
+  assert.equal(result.extraction.template, null);
 });

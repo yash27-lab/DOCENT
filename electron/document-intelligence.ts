@@ -1,5 +1,6 @@
 import { buildTemplateExtraction, type StructuredExtraction } from "./extraction-templates";
 import { createEmptyPiiScan, scanForPii, type PiiScan } from "./pii-detection";
+import { hasReadableText } from "../shared/text";
 
 export type {
   ExtractionField,
@@ -45,19 +46,19 @@ function detectSignals(source: string) {
     signals.push("National identifier language detected");
   }
 
-  if (/patient|diagnosis|insurance|provider|treatment/i.test(source)) {
+  if (/\b(?:patients?|diagnosis|diagnoses|insurance|providers?|treatments?)\b/i.test(source)) {
     signals.push("Healthcare-related language detected");
   }
 
-  if (/bank account|routing number|payment terms|amount due|invoice/i.test(source)) {
+  if (/\b(?:bank account|routing number|payment terms|amount due|invoices?)\b/i.test(source)) {
     signals.push("Financial or billing language detected");
   }
 
-  if (/employee|employer|citizenship|employment eligibility|passport/i.test(source)) {
+  if (/\b(?:employees?|employers?|citizenship|employment eligibility|passports?)\b/i.test(source)) {
     signals.push("Employment verification language detected");
   }
 
-  if (/signature|sign here|authorized signature/i.test(source)) {
+  if (/\b(?:signatures?|sign here|authorized signature)\b/i.test(source)) {
     signals.push("Signature fields detected");
   }
 
@@ -82,11 +83,11 @@ function detectSensitivity(source: string, pii: PiiScan): DocumentAnalysis["sens
     return "Restricted";
   }
 
-  if (nationalIdentifierLanguage.test(source) || /patient|diagnosis|insurance|passport|date of birth|\bdob\b/i.test(source)) {
+  if (nationalIdentifierLanguage.test(source) || /\b(?:patients?|diagnosis|diagnoses|insurance|passports?|date of birth|dob)\b/i.test(source)) {
     return "Restricted";
   }
 
-  if (pii.riskLevel === "Low" || /invoice|payment|employee|vendor|purchase order|contract/i.test(source)) {
+  if (pii.riskLevel === "Low" || /\b(?:invoices?|payments?|employees?|vendors?|purchase orders?|contracts?)\b/i.test(source)) {
     return "Internal";
   }
 
@@ -150,27 +151,27 @@ function buildFallbackIntelligence(extension: string): DocumentIntelligence {
 const classificationProfiles = [
   {
     label: "Tax form",
-    patterns: [/irs\b/i, /\bw-9\b/i, /\b1040\b/i, /\b1099\b/i, /taxpayer/i, /withholding/i, /internal revenue/i]
+    patterns: [/\birs\b/i, /\bw-9\b/i, /\b1040\b/i, /\b1099\b/i, /\btaxpayers?\b/i, /\bwithholding\b/i, /\binternal revenue\b/i]
   },
   {
     label: "Employment verification form",
-    patterns: [/\bi-9\b/i, /employment eligibility/i, /employer/i, /employee/i, /citizenship/i, /alien/i]
+    patterns: [/\bi-9\b/i, /\bemployment eligibility\b/i, /\bemployers?\b/i, /\bemployees?\b/i, /\bcitizenship\b/i, /\balien registration\b/i]
   },
   {
     label: "Healthcare claim or intake form",
-    patterns: [/\bcms-1500\b/i, /patient/i, /provider/i, /diagnosis/i, /insurance/i, /subscriber/i, /treatment/i]
+    patterns: [/\bcms-1500\b/i, /\bpatients?\b/i, /\bproviders?\b/i, /\bdiagnos(?:is|es)\b/i, /\binsurance\b/i, /\bsubscribers?\b/i, /\btreatments?\b/i]
   },
   {
     label: "Invoice or billing document",
-    patterns: [/invoice/i, /amount due/i, /bill to/i, /subtotal/i, /payment terms/i, /purchase order/i]
+    patterns: [/\binvoices?\b/i, /\bamount due\b/i, /\bbill to\b/i, /\bsubtotal\b/i, /\bpayment terms\b/i, /\bpurchase orders?\b/i]
   },
   {
     label: "Contract or legal agreement",
-    patterns: [/agreement/i, /party/i, /effective date/i, /terms and conditions/i, /governing law/i, /signature/i]
+    patterns: [/\bagreements?\b/i, /\b(?:party|parties)\b/i, /\beffective date\b/i, /\bterms and conditions\b/i, /\bgoverning law\b/i, /\bsignatures?\b/i]
   },
   {
     label: "General form",
-    patterns: [/form/i, /signature/i, /name/i, /address/i, /date/i]
+    patterns: [/\bforms?\b/i, /\bsignatures?\b/i, /\bnames?\b/i, /\baddresses?\b/i, /\bdates?\b/i]
   }
 ];
 
@@ -180,13 +181,14 @@ export function buildDocumentIntelligence(
   metadata: DocumentMetadata
 ): DocumentIntelligence {
   const extension = fileExtension.trim().replace(/^\./, "").toUpperCase();
-  if (!previewText.trim() || !ocrCapableExtensions.has(extension)) {
+  if (!hasReadableText(previewText) || !ocrCapableExtensions.has(extension)) {
     return buildFallbackIntelligence(extension);
   }
 
   const source = `${previewText}\n${metadata.title}\n${metadata.subject}`;
   const pii = scanForPii(source);
-  const templateResult = buildTemplateExtraction(source);
+  // File metadata may help classify a document, but it is not field evidence.
+  const templateResult = buildTemplateExtraction(previewText);
 
   let documentClass = extension === "PDF" ? "General PDF" : "General document";
   let confidence = 42;

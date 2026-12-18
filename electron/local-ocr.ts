@@ -1,14 +1,21 @@
 import path from "node:path";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
+import { boundedRasterScale, rasterSize } from "./raster-size";
+import { assertDecodableImage } from "./image-header";
+import { collectOcrPages } from "./ocr-pages";
+import { disposePdfTask } from "./pdf-resources";
+import { createResourceCache } from "./resource-cache";
+import { atomicWriteFile } from "./atomic-write";
+import { readBoundedDownload, validLanguageData, readCachedLanguageData } from "./language-data";
+import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
+import { countOr, nullableCount } from "../shared/counts";
+import { countTextSignals, normalizeDocumentText, truncateText } from "../shared/text";
 
 const ocrEngineLabel = "tesseract.js 7.0.0";
 const englishLanguageDataUrl = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz";
-const ocrPreviewCharacters = 5000;
 const minPdfTextSignalCharacters = 120;
-const maxImageOcrBytes = 10 * 1024 * 1024;
-const maxImagePixels = 14_000_000;
 const pdfOcrTargetWidth = 1800;
 const maxPdfOcrPages = 3;
 const contrastFactor = 1.45;
@@ -18,7 +25,7 @@ const directImageOcrExtensions = new Set(["PNG", "JPG", "JPEG"]);
 
 type OcrWorker = Awaited<ReturnType<typeof createWorker>>;
 
-export type OcrStatus = "Not run" | "Completed" | "Skipped" | "Failed";
+export type OcrStatus = "Not run" | "Completed" | "Partial" | "Skipped" | "Failed";
 
 export type OcrResult = {
   status: OcrStatus;
@@ -44,19 +51,8 @@ export type OcrProgressUpdate = {
   ocrPageLimit: number | null;
 };
 
-let workerPromise: Promise<OcrWorker> | null = null;
-let workerStorageRoot: string | null = null;
-
-function normalizeText(text: string) {
-  return text.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-function countSignalCharacters(text: string) {
-  return (text.match(/[a-z0-9]/gi) ?? []).length;
-}
-
 function getTextPreview(text: string) {
-  return normalizeText(text).slice(0, ocrPreviewCharacters);
+  return truncateText(normalizeDocumentText(text), previewCharacters);
 }
 
 function clampColor(value: number) {
@@ -78,21 +74,6 @@ function applyScanCleanup(canvas: { width: number; height: number; getContext: (
   }
 
   context.putImageData(imageData, 0, 0);
-}
-
-function joinRecognizedPages(pages: Array<{ pageNumber: number; text: string }>) {
-  return pages
-    .map((page) => `Page ${page.pageNumber}\n${page.text}`)
-    .join("\n\n")
-    .trim();
-}
-
-function getAverageConfidence(confidences: number[]) {
-  if (confidences.length === 0) {
-    return null;
-  }
-
-  return Math.round(confidences.reduce((total, value) => total + value, 0) / confidences.length);
 }
 
 function buildOcrResult(result: Partial<OcrResult> = {}): OcrResult {
@@ -126,75 +107,41 @@ function getLanguageRoot(storageRoot: string) {
   return path.join(storageRoot, "tessdata");
 }
 
-async function fileExists(targetPath: string) {
-  try {
-    await stat(targetPath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function ensureEnglishLanguageData(storageRoot: string) {
   const languageRoot = getLanguageRoot(storageRoot);
   const languageFilePath = path.join(languageRoot, "eng.traineddata.gz");
-
-  if (await fileExists(languageFilePath)) {
-    return languageRoot;
-  }
+  if (await readCachedLanguageData(languageFilePath)) return languageRoot;
 
   await mkdir(languageRoot, { recursive: true });
-  const response = await fetch(englishLanguageDataUrl);
-
-  if (!response.ok) {
-    throw new Error(`Language data download failed with status ${response.status}`);
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
-  await writeFile(languageFilePath, Buffer.from(arrayBuffer));
+  const response = await fetch(englishLanguageDataUrl, { signal: AbortSignal.timeout(25_000) });
+  const bytes = await readBoundedDownload(response);
+  if (!validLanguageData(bytes)) throw new Error("OCR language data is incomplete or unreadable.");
+  await atomicWriteFile(languageFilePath, bytes);
   return languageRoot;
 }
 
 async function importPdfJs() {
   return Function("specifier", "return import(specifier)")("pdfjs-dist/legacy/build/pdf.mjs") as Promise<{
-    getDocument: (source: { data: Uint8Array }) => { promise: Promise<{ numPages: number; getPage: (page: number) => Promise<any>; cleanup: () => void; destroy: () => Promise<void> }> };
+    getDocument: (source: { data: Uint8Array }) => { promise: Promise<{ numPages: number; getPage: (page: number) => Promise<any>; cleanup: () => void }>; destroy: () => Promise<void> };
   }>;
 }
 
-async function getWorker(storageRoot: string) {
+const workers = createResourceCache<OcrWorker>(async (storageRoot) => {
   const cacheRoot = getCacheRoot(storageRoot);
-  if (workerPromise && workerStorageRoot === cacheRoot) {
-    return workerPromise;
-  }
-
-  workerStorageRoot = cacheRoot;
-  workerPromise = (async () => {
-    await mkdir(cacheRoot, { recursive: true });
-    const languageRoot = await ensureEnglishLanguageData(storageRoot);
-
-    const worker = await createWorker("eng", OEM.LSTM_ONLY, {
-      langPath: languageRoot,
-      cachePath: cacheRoot,
-      logger: () => undefined,
-      errorHandler: (error) => {
-        console.error(`[ocr] ${String(error)}`);
-      }
-    });
-
-    await worker.setParameters({
-      tessedit_pageseg_mode: PSM.AUTO,
-      preserve_interword_spaces: "1"
-    });
-
-    return worker;
-  })().catch((error) => {
-    workerPromise = null;
-    workerStorageRoot = null;
-    throw error;
+  await mkdir(cacheRoot, { recursive: true });
+  const languageRoot = await ensureEnglishLanguageData(storageRoot);
+  const worker = await createWorker("eng", OEM.LSTM_ONLY, {
+    langPath: languageRoot, cachePath: cacheRoot, logger: () => undefined,
+    errorHandler: (error) => console.error(`[ocr] ${String(error)}`)
   });
-
-  return workerPromise;
-}
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO, preserve_interword_spaces: "1" });
+    return worker;
+  } catch (error) {
+    await worker.terminate().catch(() => undefined);
+    throw error;
+  }
+}, (worker) => worker.terminate());
 
 async function recognizeBuffer(
   buffer: Buffer,
@@ -213,9 +160,9 @@ async function recognizeBuffer(
       ocrPageLimit: context.pageLimit ?? null
     });
 
-    const worker = await getWorker(storageRoot);
+    const worker = await workers.get(storageRoot);
     const result = await worker.recognize(buffer);
-    const text = normalizeText(result.data.text);
+    const text = normalizeDocumentText(result.data.text);
     const confidence =
       typeof result.data.confidence === "number" && Number.isFinite(result.data.confidence)
         ? Math.max(0, Math.min(100, Math.round(result.data.confidence)))
@@ -235,6 +182,7 @@ async function recognizeBuffer(
       note: text ? successNote : `${successNote} No usable text was recovered.`
     });
   } catch (error) {
+    await workers.clear();
     const message = error instanceof Error ? error.message : "Unknown OCR failure";
 
     return buildOcrResult({
@@ -242,7 +190,7 @@ async function recognizeBuffer(
       source,
       engine: ocrEngineLabel,
       durationMs: Date.now() - startedAt,
-      pagesProcessed: context.pagesProcessed ?? 0,
+      pagesProcessed: 0,
       pageLimit: context.pageLimit ?? null,
       preprocessing: context.preprocessing ?? "None",
       note: `Local OCR failed: ${message}`
@@ -250,12 +198,11 @@ async function recognizeBuffer(
   }
 }
 
-async function rasterizeImage(filePath: string) {
-  const image = await loadImage(filePath);
-  const totalPixels = image.width * image.height;
-  const scale = totalPixels > maxImagePixels ? Math.sqrt(maxImagePixels / totalPixels) : 1;
-  const width = Math.max(1, Math.round(image.width * scale));
-  const height = Math.max(1, Math.round(image.height * scale));
+async function rasterizeImage(fileBytes: Buffer) {
+  assertDecodableImage(fileBytes);
+  const image = await loadImage(fileBytes);
+  const scale = boundedRasterScale(image.width, image.height, 1);
+  const { width, height } = rasterSize(image.width * scale, image.height * scale);
   const canvas = createCanvas(width, height);
   const context = canvas.getContext("2d");
   context.fillStyle = "#ffffff";
@@ -276,23 +223,24 @@ export function sanitizeOcrResult(value: unknown) {
 
   const record = value as Record<string, unknown>;
   const status =
-    record.status === "Completed" || record.status === "Skipped" || record.status === "Failed" || record.status === "Not run"
+    record.status === "Completed" || record.status === "Partial" || record.status === "Skipped" || record.status === "Failed" || record.status === "Not run"
       ? record.status
       : "Not run";
   const asNullableNumber = (input: unknown) => (typeof input === "number" && Number.isFinite(input) ? input : null);
   const confidence = asNullableNumber(record.confidence);
+  const pageLimit = nullableCount(record.pageLimit);
 
   return buildOcrResult({
     status,
     source: typeof record.source === "string" ? record.source.slice(0, 120) : null,
     engine: typeof record.engine === "string" ? record.engine.slice(0, 120) : null,
     confidence: confidence === null ? null : Math.max(0, Math.min(100, Math.round(confidence))),
-    durationMs: asNullableNumber(record.durationMs),
-    pagesProcessed: typeof record.pagesProcessed === "number" && Number.isFinite(record.pagesProcessed) ? Math.max(0, record.pagesProcessed) : 0,
-    pageLimit: asNullableNumber(record.pageLimit),
+    durationMs: nullableCount(record.durationMs),
+    pagesProcessed: Math.min(countOr(record.pagesProcessed), pageLimit ?? Number.MAX_SAFE_INTEGER),
+    pageLimit,
     preprocessing: record.preprocessing === "Scan cleanup" ? "Scan cleanup" : "None",
-    extractedCharacters: typeof record.extractedCharacters === "number" && Number.isFinite(record.extractedCharacters) ? Math.max(0, record.extractedCharacters) : 0,
-    textPreview: typeof record.textPreview === "string" ? record.textPreview.slice(0, ocrPreviewCharacters) : "",
+    extractedCharacters: countOr(record.extractedCharacters),
+    textPreview: typeof record.textPreview === "string" ? truncateText(record.textPreview, previewCharacters) : "",
     note: typeof record.note === "string" ? record.note.slice(0, 1000) : "OCR not run."
   });
 }
@@ -302,15 +250,15 @@ export function isDirectImageOcrExtension(extension: string) {
 }
 
 export function shouldRunPdfOcr(previewText: string) {
-  return countSignalCharacters(previewText) < minPdfTextSignalCharacters;
+  return countTextSignals(previewText) < minPdfTextSignalCharacters;
 }
 
 export function getPdfOcrPageBudget(totalPages: number) {
-  return Math.max(1, Math.min(Math.max(1, totalPages), maxPdfOcrPages));
+  return Number.isSafeInteger(totalPages) && totalPages > 0 ? Math.min(totalPages, maxPdfOcrPages) : 0;
 }
 
-export async function ocrImageFile(
-  filePath: string,
+export async function ocrImageBytes(
+  fileBytes: Buffer | null,
   fileSizeBytes: number,
   storageRoot: string,
   onProgress?: (progress: OcrProgressUpdate) => void
@@ -333,7 +281,8 @@ export async function ocrImageFile(
       ocrPageLimit: 1
     });
 
-    const buffer = await rasterizeImage(filePath);
+    if (!fileBytes) throw new Error("Image snapshot is unavailable.");
+    const buffer = await rasterizeImage(fileBytes);
     return recognizeBuffer(
       buffer,
       storageRoot,
@@ -360,24 +309,24 @@ export async function ocrImageFile(
 }
 
 export async function ocrPdfPages(
-  filePath: string,
+  fileBytes: Buffer,
   storageRoot: string,
   onProgress?: (progress: OcrProgressUpdate) => void
 ): Promise<PdfOcrResult> {
-  let document: { numPages: number; getPage: (page: number) => Promise<any>; cleanup: () => void; destroy: () => Promise<void> } | null = null;
+  type LoadingTask = ReturnType<Awaited<ReturnType<typeof importPdfJs>>["getDocument"]>;
+  let loadingTask: LoadingTask | null = null;
+  let document: Awaited<LoadingTask["promise"]> | null = null;
   const startedAt = Date.now();
 
   try {
     const pdfjs = await importPdfJs();
-    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await readFile(filePath)) });
+    loadingTask = pdfjs.getDocument({ data: new Uint8Array(fileBytes) });
     document = await loadingTask.promise;
     const pageBudget = getPdfOcrPageBudget(document.numPages);
-    const recognizedPages: Array<{ pageNumber: number; text: string }> = [];
-    const confidences: number[] = [];
-    let completedPages = 0;
-
-    for (let pageNumber = 1; pageNumber <= pageBudget; pageNumber += 1) {
-      const page = await document.getPage(pageNumber);
+    if (!pageBudget) throw new Error("No valid PDF pages available for OCR.");
+    const doc = document;
+    const collected = await collectOcrPages(pageBudget, async (pageNumber) => {
+      const page = await doc.getPage(pageNumber);
 
       try {
         onProgress?.({
@@ -387,20 +336,21 @@ export async function ocrPdfPages(
         });
 
         const baseViewport = page.getViewport({ scale: 1 });
-        const scale = Math.max(1.8, pdfOcrTargetWidth / Math.max(baseViewport.width, 1));
+        const scale = boundedRasterScale(baseViewport.width, baseViewport.height, Math.max(1.8, pdfOcrTargetWidth / Math.max(baseViewport.width, 1)));
         const viewport = page.getViewport({ scale });
-        const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+        const { width, height } = rasterSize(viewport.width, viewport.height);
+        const canvas = createCanvas(width, height);
         const context = canvas.getContext("2d");
         context.fillStyle = "#ffffff";
         context.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: context as never, viewport }).promise;
         applyScanCleanup(canvas);
 
-        const recognized = await recognizeBuffer(
+        return await recognizeBuffer(
           canvas.toBuffer("image/png"),
           storageRoot,
           "PDF OCR fallback",
-          `OCR fallback completed locally on ${pageBudget} page(s) out of ${document.numPages}.`,
+          `OCR fallback completed locally on ${pageBudget} page(s) out of ${doc.numPages}.`,
           {
             pagesProcessed: pageNumber,
             pageLimit: pageBudget,
@@ -408,51 +358,21 @@ export async function ocrPdfPages(
           },
           onProgress
         );
-
-        if (recognized.status !== "Completed") {
-          if (recognizedPages.length === 0) {
-            return buildPdfOcrResult({
-              ...recognized,
-              totalPages: document.numPages,
-              pagesProcessed: completedPages,
-              pageLimit: pageBudget,
-              preprocessing: "Scan cleanup",
-              durationMs: Date.now() - startedAt
-            });
-          }
-
-          break;
-        }
-
-        completedPages += 1;
-
-        if (recognized.textPreview) {
-          recognizedPages.push({ pageNumber, text: recognized.textPreview });
-        }
-
-        if (recognized.confidence !== null) {
-          confidences.push(recognized.confidence);
-        }
       } finally {
-        page.cleanup();
+        try { page.cleanup(); } catch { /* Resource cleanup must not replace a page result. */ }
       }
-    }
-
-    const combinedText = joinRecognizedPages(recognizedPages);
+    });
 
     return buildPdfOcrResult({
-      status: "Completed",
-      source: "PDF OCR fallback",
-      engine: ocrEngineLabel,
-      confidence: getAverageConfidence(confidences),
-      durationMs: Date.now() - startedAt,
-      pagesProcessed: completedPages,
-      pageLimit: pageBudget,
-      preprocessing: "Scan cleanup",
-      extractedCharacters: combinedText.length,
-      textPreview: getTextPreview(combinedText),
-      note: `OCR fallback completed locally on ${completedPages} page(s) out of ${document.numPages}. Scan cleanup was applied before recognition.`,
-      totalPages: document.numPages
+      status: collected.failure ? (collected.text ? "Partial" : "Failed") : "Completed",
+      source: "PDF OCR fallback", engine: ocrEngineLabel,
+      confidence: collected.confidence, durationMs: Date.now() - startedAt,
+      pagesProcessed: collected.pagesProcessed, pageLimit: pageBudget, preprocessing: "Scan cleanup",
+      extractedCharacters: collected.extractedCharacters, textPreview: getTextPreview(collected.text),
+      note: collected.failure
+        ? `OCR read ${collected.pagesProcessed} of ${pageBudget} attempted pages before stopping. ${collected.failure}`
+        : `OCR read ${collected.pagesProcessed} of ${doc.numPages} PDF pages.`,
+      totalPages: doc.numPages
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown PDF OCR failure";
@@ -467,25 +387,10 @@ export async function ocrPdfPages(
       totalPages: document?.numPages ?? null
     });
   } finally {
-    if (document) {
-      document.cleanup();
-      await document.destroy().catch(() => undefined);
-    }
+    await disposePdfTask(loadingTask, document);
   }
 }
 
 export async function shutdownOcrWorker() {
-  if (!workerPromise) {
-    return;
-  }
-
-  const worker = await workerPromise.catch(() => null);
-  workerPromise = null;
-  workerStorageRoot = null;
-
-  if (!worker) {
-    return;
-  }
-
-  await worker.terminate().catch(() => undefined);
+  await workers.clear();
 }

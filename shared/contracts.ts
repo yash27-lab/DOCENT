@@ -4,7 +4,7 @@ import type { WorkspaceView } from "./review-options";
 
 export type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
 
-export type ReviewReason = "Fields edited" | "File changed" | "Inspection failed" | "Extraction changed";
+export type ReviewReason = "Fields edited" | "File changed" | "Inspection failed" | "Extraction changed" | "Source check failed";
 
 export type FieldCorrection = {
   fieldKey: string;
@@ -21,6 +21,7 @@ export type ReviewRecord = {
   reviewedAt: string | null;
   corrections?: FieldCorrection[];
   recheckReason?: ReviewReason;
+  requiresReinspection?: boolean;
 };
 
 export type DocumentInspection = {
@@ -74,7 +75,7 @@ export type ReviewedFieldValue = {
   sourceStatus: StructuredExtraction["fields"][number]["status"];
   sourceValidation: StructuredExtraction["fields"][number]["validation"];
   value: string;
-  valueSource: "Extracted" | "Manual";
+  valueSource: "Extracted" | "Manual" | "Not found";
   valueValidation: StructuredExtraction["fields"][number]["validation"];
   correctedAt: string | null;
 };
@@ -85,6 +86,7 @@ export type InspectionReport = {
     documentsSelected: number;
     parsedLocally: number;
     ocrCompleted: number;
+    ocrPartial?: number;
     classified: number;
     metadataOnly: number;
     issues: number;
@@ -120,9 +122,14 @@ export interface DocentMetadata {
 
 export type CsvExportKind = "queue" | "approved-fields";
 
+export type ApprovedSource = { path: string; sha256: string };
+export type SourceProblem = { path: string; reason: "Changed" | "Unavailable" };
+
 export interface ExportReportResult {
   saved: boolean;
   path?: string;
+  error?: string;
+  sourceProblems?: SourceProblem[];
 }
 
 export interface DocentBridge {
@@ -135,7 +142,7 @@ export interface DocentBridge {
   revealDocument: (path: string) => Promise<boolean>;
   openSource: (path: string) => Promise<boolean>;
   exportReport: (report: InspectionReport) => Promise<ExportReportResult>;
-  exportCsv: (csv: string, kind?: CsvExportKind) => Promise<ExportReportResult>;
+  exportCsv: (csv: string, kind?: CsvExportKind, sourcePaths?: string[], approvedSources?: ApprovedSource[]) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;
   saveWorkspace: (state: WorkspaceState) => Promise<boolean>;
 }

@@ -105,3 +105,16 @@ test("empty PII scans allocate independent findings arrays", () => {
 function finding(text: string, category: string) {
   return scanForPii(text).findings.find((entry) => entry.category === category);
 }
+
+test("birth-date matching rejects impossible dates, mixed separators, and partial years", () => {
+  for (const value of ["02/31/2026","04/12-2026","04/12/222","04/12/20260"]) {
+    assert.equal(finding("DOB: " + value, "Date of birth"),undefined);
+  }
+  assert.ok(finding("DOB: 02/29/2000","Date of birth"));
+});
+
+test("phone matches require paired parentheses and accept compact formatting after the area code", () => {
+  assert.equal(finding("Telephone: (415-555-0123","Phone number"),undefined);
+  assert.equal(finding("Telephone: 415) 555-0123","Phone number"),undefined);
+  assert.ok(finding("Telephone: (415)555-0123","Phone number"));
+});

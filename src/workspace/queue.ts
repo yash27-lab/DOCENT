@@ -1,4 +1,4 @@
-import type { DocumentInspection, ReviewRecord, WorkspaceDocument } from "../../shared/contracts";
+import type { DocumentInspection, ReviewRecord, SourceProblem, WorkspaceDocument } from "../../shared/contracts";
 import { maxWorkspaceDocuments } from "../../shared/limits";
 import { activeCorrections, hasFingerprint } from "../../shared/field-review";
 
@@ -20,7 +20,13 @@ function reviewAfterRefresh(document: WorkspaceDocument, previous: WorkspaceDocu
   const sameResults = sameSource && reviewSignature(document) === reviewSignature(previous) &&
     corrections.length === (previous.review.corrections?.length ?? 0);
 
-  if (sameResults) return previous.review;
+  if (sameResults) {
+    if (previous.review.requiresReinspection) {
+      const { requiresReinspection: _required, recheckReason: _reason, ...review } = previous.review;
+      return review;
+    }
+    return previous.review;
+  }
 
   const status = previous.review.status === "Pending" && corrections.length === 0 ? "Pending" : "Needs review";
   return {
@@ -87,4 +93,12 @@ export function applyReinspection(
     const result = refreshed.get(document.path);
     return result ? stage(result, document) : document;
   });
+}
+
+export function markUnverifiedSources(queue: readonly WorkspaceDocument[], problems: readonly SourceProblem[]): WorkspaceDocument[] {
+  const paths = new Set(problems.map(item => item.path));
+  return queue.map(document => paths.has(document.path) ? {
+    ...document, review: { ...document.review, status: "Needs review", reviewedAt: null,
+      recheckReason: "Source check failed", requiresReinspection: true }
+  } : document);
 }

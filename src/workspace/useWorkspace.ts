@@ -5,7 +5,7 @@ import { defaultWorkspaceView, type WorkspaceView } from "../../shared/review-op
 type WorkspaceData = { queue: WorkspaceDocument[]; filterValue: string; view: WorkspaceView };
 const emptyWorkspace: WorkspaceData = { queue: [], filterValue: "", view: defaultWorkspaceView };
 
-export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "saveWorkspace">) {
+export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "saveWorkspace">, draftOpen = false) {
   const [data, setData] = useState(emptyWorkspace);
   const [phase, setPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [saveFailed, setSaveFailed] = useState(false);
@@ -72,14 +72,14 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
   }, [bridge, data, dirty, saveAttempt]);
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !draftOpen) return;
     const preventUnsavedClose = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", preventUnsavedClose);
     return () => window.removeEventListener("beforeunload", preventUnsavedClose);
-  }, [dirty]);
+  }, [dirty, draftOpen]);
 
   const setQueue = useCallback((change: SetStateAction<WorkspaceDocument[]>) => {
     setData((current) => {

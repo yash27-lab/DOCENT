@@ -191,3 +191,31 @@ test("field format validators accept and reject expected shapes", () => {
   assert.equal(isPlausibleDate("March 3, 2026"), true);
   assert.equal(isPlausibleDate("44/99/1988"), false);
 });
+
+test("equally supported competing document templates require review instead of guessing", () => {
+  const result = buildTemplateExtraction("Form W-9\nRequest for Taxpayer Identification Number and Certification\nForm I-9\nEmployment Eligibility Verification\nFederal tax classification\nDepartment of Homeland Security\nEmployee information and attestation");
+  assert.equal(result, null);
+});
+
+test("invoice amounts capture the entire numeric token and reject malformed precision", () => {
+  for (const [source, value, validation] of [["12345.67","12345.67","Valid"], ["12,34.56","12,34.56","Suspect"], ["8.999","8.999","Suspect"], ["-123.45","-123.45","Suspect"]]) {
+    const field = buildTemplateExtraction("Invoice number: DEMO-1\nBill to: Demo\nAmount due: " + source)?.extraction.fields.find(field => field.key === "amountDue");
+    assert.equal(field?.value,value);
+    assert.equal(field?.validation,validation);
+  }
+});
+
+test("overlong tax and social security identifier tokens cannot become valid shorter fields", () => {
+  const w9 = buildTemplateExtraction("Form W-9\nTaxpayer Identification Number: 1234567890")?.extraction.fields.find(field => field.key === "tinNumber");
+  assert.notEqual(w9?.status,"Extracted");
+  const tax = buildTemplateExtraction("Form 1040\nU.S. Individual Income Tax Return\nYour social security number: 123-45-67890")?.extraction.fields.find(field => field.key === "ssn");
+  assert.notEqual(tax?.status,"Extracted");
+});
+
+test("selected LLC classifications are preserved but printed lists are not accepted as single selections", () => {
+  const w9 = (value: string) => buildTemplateExtraction("Form W-9\nFederal tax classification: " + value)?.extraction.fields.find(f=>f.key==="federalTaxClassification");
+  assert.equal(w9("LLC")?.value,"LLC");
+  assert.notEqual(w9("Individual, LLC, C corporation, Partnership")?.status,"Extracted");
+  const tax = buildTemplateExtraction("Form 1040\nU.S. Individual Income Tax Return\nFiling status: Single Married filing jointly")?.extraction.fields.find(f=>f.key==="filingStatus");
+  assert.equal(tax?.validation,"Suspect");
+});

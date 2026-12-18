@@ -55,3 +55,31 @@ test("restores queue filters, sort order, and a valid selected file", () => {
     view: { reviewFilter: "unknown", sortOrder: "unknown", selectedDocumentId: "/missing.pdf" } });
   assert.deepEqual(invalid?.view, { reviewFilter: "All", sortOrder: "added", selectedDocumentId: null });
 });
+
+test("restored metrics use valid counts and identifier findings never display unmasked saved examples", () => {
+  const file = workspaceDocument("sample.pdf");
+  const fixture = {...file, pageCount:-1, fileSizeBytes:1.5, sha256:"not-a-fingerprint",
+    pii:{riskLevel:"None",totalMatches:100,findings:[{category:"Social Security number",count:2,examples:["536-22-1234","***-**-1234"]}]},
+    ocr:{...file.ocr,pagesProcessed:15,pageLimit:2,durationMs:-30}};
+  const restored = sanitizeWorkspaceState({version:1,documents:[fixture]})?.documents[0];
+  assert.equal(restored?.pageCount,null);
+  assert.equal(restored?.fileSizeBytes,0);
+  assert.equal(restored?.sha256,"");
+  assert.equal(restored?.ocr.pagesProcessed,2);
+  assert.equal(restored?.ocr.durationMs,null);
+  assert.equal(restored?.pii.totalMatches,2);
+  assert.equal(restored?.analysis.sensitivity,"Restricted");
+  assert.deepEqual(restored?.pii.findings[0].examples,["***-**-1234"]);
+});
+
+test("an ambiguous restored field key or invented missing value cannot keep an approval", () => {
+  const original = invoiceFixture();
+  for (const fields of [[...original.extraction.fields, original.extraction.fields[0]],
+    original.extraction.fields.map(f=>f.key==="due_date"?{...f,value:"invented",validation:"Valid"}:f)]) {
+    const restored = sanitizeWorkspaceState({version:1,documents:[{...original, extraction:{...original.extraction,fields}}]})?.documents[0];
+    assert.equal(restored?.review.status,"Needs review");
+    assert.equal(restored?.review.reviewedAt,null);
+    assert.equal(new Set(restored?.extraction.fields.map(f=>f.key)).size,restored?.extraction.fields.length);
+    assert.equal(restored?.extraction.fields.find(f=>f.key==="due_date")?.value,"");
+  }
+});

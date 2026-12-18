@@ -1,3 +1,5 @@
+import { isPlausibleDate } from "./extraction-templates";
+
 export type PiiCategory =
   | "Social Security number"
   | "Employer identification number"
@@ -68,7 +70,7 @@ export function passesLuhnCheck(digits: string) {
 }
 
 export function isValidAbaRoutingNumber(digits: string) {
-  if (!/^\d{9}$/.test(digits)) {
+  if (!/^\d{9}$/.test(digits) || /^0+$/.test(digits)) {
     return false;
   }
 
@@ -201,7 +203,7 @@ function findEins(text: string) {
 }
 
 function findPhoneNumbers(text: string) {
-  return collectMatches(text, /(?<![\d-])(?:\+1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?![\d-])/g, (match) => {
+  return collectMatches(text, /(?<![\d(-])(?:\+1[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\d)-])/g, (match) => {
     const digits = match[0].replace(/\D/g, "");
 
     if (digits.length !== 10 && !(digits.length === 11 && digits.startsWith("1"))) {
@@ -228,14 +230,18 @@ function findEmailAddresses(text: string) {
 
 function findBirthDates(text: string) {
   const labeledDate =
-    /(date of birth|birth ?date|\bd\.?o\.?b\.?\b)[^\n\d]{0,40}(\d{1,2}[\/\- ]\d{1,2}[\/\- ]\d{2,4})/gi;
+    /\b(date of birth|birth ?date|d\.?o\.?b\.?)\b[^\n\d]{0,40}(\d{1,2}[\/\- ]\d{1,2}[\/\- ](?:\d{4}|\d{2}))(?![\d\/\-])/gi;
 
-  return collectMatches(text, labeledDate, (match) => ({
+  return collectMatches(text, labeledDate, (match) => isPlausibleDate(match[2]) ? ({
     category: "Date of birth",
     start: match.index,
     end: match.index + match[0].length,
     masked: "**/**/****"
-  }));
+  }) : null);
+}
+
+export function riskFromFindings(findings: readonly PiiFinding[]): PiiRiskLevel {
+  return findings.some((finding) => highRiskCategories.has(finding.category)) ? "High" : findings.length > 0 ? "Low" : "None";
 }
 
 export function createEmptyPiiScan(): PiiScan {
@@ -297,12 +303,7 @@ export function scanForPii(text: string): PiiScan {
 
   const findings = [...byCategory.values()].sort((a, b) => b.count - a.count);
   const totalMatches = accepted.length;
-  const riskLevel: PiiRiskLevel =
-    findings.some((finding) => highRiskCategories.has(finding.category))
-      ? "High"
-      : findings.length > 0
-        ? "Low"
-        : "None";
+  const riskLevel = riskFromFindings(findings);
 
   return {
     riskLevel,
