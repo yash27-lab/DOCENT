@@ -1,7 +1,5 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } from "electron";
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
 import { inspectionBatchSize, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
@@ -9,6 +7,7 @@ import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspec
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch } from "./inspection-batch";
+import { fingerprintDocument } from "./document-snapshot";
 import type {
   DocumentInspection,
   InspectionProgress,
@@ -119,29 +118,13 @@ function buildErrorInspection(filePath: string, note: string): DocumentInspectio
   };
 }
 
-async function hashFile(filePath: string) {
-  return new Promise<string>((resolve, reject) => {
-    const hash = createHash("sha256");
-    const stream = createReadStream(filePath);
-
-    stream.on("data", (chunk) => {
-      hash.update(chunk);
-    });
-    stream.on("error", reject);
-    stream.on("end", () => {
-      resolve(hash.digest("hex"));
-    });
-  });
-}
-
 const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
 
 async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number): Promise<DocumentInspection> {
-  const fileStats = await stat(filePath);
-  if (!fileStats.isFile()) throw new Error("Path is not a regular file.");
+  const fileStats = await fingerprintDocument(filePath);
   const extension = getExtension(filePath);
   const name = path.basename(filePath);
-  const sha256 = await hashFile(filePath);
+  const sha256 = fileStats.sha256;
   const ocrStorageRoot = getOcrStorageRoot();
   const emitOcrProgress = (progress: OcrProgressUpdate) => {
     sendInspectionProgress({
