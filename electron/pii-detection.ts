@@ -240,6 +240,10 @@ function findBirthDates(text: string) {
   }) : null);
 }
 
+export function riskFromFindings(findings: readonly PiiFinding[]): PiiRiskLevel {
+  return findings.some((finding) => highRiskCategories.has(finding.category)) ? "High" : findings.length > 0 ? "Low" : "None";
+}
+
 export function createEmptyPiiScan(): PiiScan {
   return {
     riskLevel: "None",
@@ -299,12 +303,7 @@ export function scanForPii(text: string): PiiScan {
 
   const findings = [...byCategory.values()].sort((a, b) => b.count - a.count);
   const totalMatches = accepted.length;
-  const riskLevel: PiiRiskLevel =
-    findings.some((finding) => highRiskCategories.has(finding.category))
-      ? "High"
-      : findings.length > 0
-        ? "Low"
-        : "None";
+  const riskLevel = riskFromFindings(findings);
 
   return {
     riskLevel,

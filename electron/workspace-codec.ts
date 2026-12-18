@@ -5,7 +5,8 @@ import type { FieldCorrection, ReviewReason, ReviewRecord, ReviewStatus, Workspa
 import { hasFingerprint, matchesFieldSource } from "../shared/field-review";
 import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "./document-intelligence";
 import { sanitizeOcrResult } from "./local-ocr";
-import { createEmptyPiiScan } from "./pii-detection";
+import { createEmptyPiiScan, riskFromFindings, type PiiCategory } from "./pii-detection";
+import { countOr, nullableCount } from "../shared/counts";
 import { getExtension, isSupportedDocumentPath } from "./document-paths";
 import { defaultWorkspaceView, queueSortOrders, reviewFilterOptions, type WorkspaceView } from "../shared/review-options";
 
@@ -22,10 +23,6 @@ function asString(value: unknown, fallback = "", maxLength = 2000) {
 }
 
 function asNumber(value: unknown, fallback = 0) {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function asNullableNumber(value: unknown, fallback: number | null = null) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
@@ -207,26 +204,34 @@ const piiCategories = new Set([
   "Date of birth"
 ]);
 
+const maskedExamples: Record<PiiCategory, RegExp> = {
+  "Social Security number": /^\*\*\*-\*\*-\d{4}$/,
+  "Employer identification number": /^\*\*-\*\*\*\d{4}$/,
+  "Credit card number": /^\*\*\*\* \d{4}$/,
+  "Bank routing number": /^\*{5}\d{4}$/,
+  "Email address": /^[a-z0-9]\*\*\*@[a-z0-9.-]+$/i,
+  "Phone number": /^\(\*\*\*\) \*\*\*-\d{4}$/,
+  "Date of birth": /^\*\*\/\*\*\/\*\*\*\*$/
+};
+
 function sanitizePiiScan(value: unknown): PiiScan {
-  if (!isRecord(value)) {
-    return createEmptyPiiScan();
+  if (!isRecord(value)) return createEmptyPiiScan();
+  const categories = new Map<PiiCategory, PiiScan["findings"][number]>();
+  for (const entry of Array.isArray(value.findings) ? value.findings.slice(0, 16) : []) {
+    if (!isRecord(entry) || typeof entry.category !== "string" || !piiCategories.has(entry.category)) continue;
+    const category = entry.category as PiiCategory;
+    const count = countOr(entry.count);
+    if (!count) continue;
+    const previous = categories.get(category);
+    const examples = [...new Set([...(previous?.examples ?? []), ...asStringArray(entry.examples, 3, 80)
+      .filter((example) => maskedExamples[category].test(example))])].slice(0, 3);
+    categories.set(category, { category, count: Math.max(previous?.count ?? 0, count), examples });
   }
-
-  const findings: PiiScan["findings"] = Array.isArray(value.findings)
-    ? value.findings
-        .filter((entry): entry is Record<string, unknown> => isRecord(entry))
-        .filter((entry) => typeof entry.category === "string" && piiCategories.has(entry.category))
-        .slice(0, 16)
-        .map((entry) => ({
-          category: entry.category as PiiScan["findings"][number]["category"],
-          count: Math.max(0, Math.round(asNumber(entry.count, 0))),
-          examples: asStringArray(entry.examples, 3, 80)
-        }))
-    : [];
-
+  const findings = [...categories.values()];
+  const computedRisk = riskFromFindings(findings);
   return {
-    riskLevel: value.riskLevel === "High" || value.riskLevel === "Low" ? value.riskLevel : "None",
-    totalMatches: Math.max(0, Math.round(asNumber(value.totalMatches, 0))),
+    riskLevel: value.riskLevel === "High" || computedRisk === "High" ? "High" : computedRisk === "Low" || value.riskLevel === "Low" ? "Low" : "None",
+    totalMatches: findings.reduce((sum, item) => Math.min(Number.MAX_SAFE_INTEGER, sum + item.count), 0),
     findings
   };
 }
@@ -246,14 +251,14 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     name: asString(value.name, path.basename(filePath), 240),
     path: filePath,
     extension: getExtension(filePath),
-    fileSizeBytes: Math.max(0, asNumber(value.fileSizeBytes, 0)),
+    fileSizeBytes: countOr(value.fileSizeBytes),
     modifiedAt: asString(value.modifiedAt, "", 80),
-    sha256: asString(value.sha256, "", 128),
+    sha256: typeof value.sha256 === "string" && /^[a-f0-9]{64}$/i.test(value.sha256) ? value.sha256.toLowerCase() : "",
     parser: asString(value.parser, "Filesystem only", 120),
-    pageCount: asNullableNumber(value.pageCount),
+    pageCount: nullableCount(value.pageCount),
     previewText: asString(value.previewText, "", previewCharacters),
-    previewPages: Math.max(0, asNumber(value.previewPages, 0)),
-    extractedCharacters: Math.max(0, asNumber(value.extractedCharacters, 0)),
+    previewPages: Math.min(countOr(value.previewPages), nullableCount(value.pageCount) ?? Number.MAX_SAFE_INTEGER),
+    extractedCharacters: countOr(value.extractedCharacters),
     status:
       value.status === "Parsed locally" || value.status === "Metadata only" || value.status === "Error"
         ? value.status
@@ -266,6 +271,7 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     pii: sanitizePiiScan(value.pii),
     review: sanitizeReviewState(value.review)
   };
+  if (document.pii.riskLevel === "High") document.analysis.sensitivity = "Restricted";
   return { ...document, review: restoreReview(document, value.review) };
 }
 
