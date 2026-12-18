@@ -196,3 +196,11 @@ test("equally supported competing document templates require review instead of g
   const result = buildTemplateExtraction("Form W-9\nRequest for Taxpayer Identification Number and Certification\nForm I-9\nEmployment Eligibility Verification\nFederal tax classification\nDepartment of Homeland Security\nEmployee information and attestation");
   assert.equal(result, null);
 });
+
+test("invoice amounts capture the entire numeric token and reject malformed precision", () => {
+  for (const [source, value, validation] of [["12345.67","12345.67","Valid"], ["12,34.56","12,34.56","Suspect"], ["8.999","8.999","Suspect"], ["-123.45","-123.45","Suspect"]]) {
+    const field = buildTemplateExtraction("Invoice number: DEMO-1\nBill to: Demo\nAmount due: " + source)?.extraction.fields.find(field => field.key === "amountDue");
+    assert.equal(field?.value,value);
+    assert.equal(field?.validation,validation);
+  }
+});

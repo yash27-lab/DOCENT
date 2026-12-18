@@ -338,7 +338,7 @@ const cms1500Template: DocumentTemplate = {
     {
       key: "totalCharge",
       label: "Total charge",
-      valuePatterns: [/total charge\s*[:$]?\s*\$?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d+(?:\.\d{2})?)/i],
+      valuePatterns: [/total charge[ \t]*(?::[ \t]*|-[ \t]+)?\$?[ \t]*([+-]?\d[\d,.]*)(?![\w.,])/i],
       labelPatterns: [/total charge/i],
       validator: isValidCurrencyAmount
     }
@@ -390,7 +390,7 @@ const invoiceTemplate: DocumentTemplate = {
     {
       key: "amountDue",
       label: "Amount due",
-      valuePatterns: [/(?:amount due|balance due|total due)\s*[:\-]?\s*\$?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d+(?:\.\d{2})?)/i],
+      valuePatterns: [/(?:amount due|balance due|total due)[ \t]*(?::[ \t]*|-[ \t]+)?\$?[ \t]*([+-]?\d[\d,.]*)(?![\w.,])/i],
       labelPatterns: [/amount due|balance due|total due/i],
       validator: isValidCurrencyAmount
     }
