@@ -31,3 +31,7 @@ test("strong non-Latin text does not trigger English OCR; page markers do not co
   assert.equal(shouldRunPdfOcr("文件内容".repeat(40)), false);
   assert.equal(shouldRunPdfOcr(Array.from({length: 40}, (_, i) => `-- ${i + 1} of 40 --`).join("\n")), true);
 });
+
+test("OCR never requests a nonexistent page from invalid page counts", () => {
+  for (const count of [0, -1, 1.25, NaN, Infinity]) assert.equal(getPdfOcrPageBudget(count), 0);
+});

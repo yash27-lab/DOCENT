@@ -298,7 +298,7 @@ export function shouldRunPdfOcr(previewText: string) {
 }
 
 export function getPdfOcrPageBudget(totalPages: number) {
-  return Math.max(1, Math.min(Math.max(1, totalPages), maxPdfOcrPages));
+  return Number.isSafeInteger(totalPages) && totalPages > 0 ? Math.min(totalPages, maxPdfOcrPages) : 0;
 }
 
 export async function ocrImageBytes(
@@ -365,6 +365,7 @@ export async function ocrPdfPages(
     const loadingTask = pdfjs.getDocument({ data: new Uint8Array(fileBytes) });
     document = await loadingTask.promise;
     const pageBudget = getPdfOcrPageBudget(document.numPages);
+    if (!pageBudget) throw new Error("No valid PDF pages available for OCR.");
     const recognizedPages: Array<{ pageNumber: number; text: string }> = [];
     const confidences: number[] = [];
     let completedPages = 0;
