@@ -91,8 +91,7 @@ export function isValidZipCode(value: string) {
 }
 
 function isValidPhoneNumber(value: string) {
-  const digits = value.replace(/\D/g, "");
-  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+  return /^(?:\+?1[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-]?)\d{3}[ .-]?\d{4}$/.test(value.trim());
 }
 
 function isValidEmailAddress(value: string) {

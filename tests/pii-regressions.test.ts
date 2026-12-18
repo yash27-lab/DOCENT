@@ -112,3 +112,9 @@ test("birth-date matching rejects impossible dates, mixed separators, and partia
   }
   assert.ok(finding("DOB: 02/29/2000","Date of birth"));
 });
+
+test("phone matches require paired parentheses and accept compact formatting after the area code", () => {
+  assert.equal(finding("Telephone: (415-555-0123","Phone number"),undefined);
+  assert.equal(finding("Telephone: 415) 555-0123","Phone number"),undefined);
+  assert.ok(finding("Telephone: (415)555-0123","Phone number"));
+});

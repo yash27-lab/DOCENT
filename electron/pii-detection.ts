@@ -203,7 +203,7 @@ function findEins(text: string) {
 }
 
 function findPhoneNumbers(text: string) {
-  return collectMatches(text, /(?<![\d-])(?:\+1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?![\d-])/g, (match) => {
+  return collectMatches(text, /(?<![\d(-])(?:\+1[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\d)-])/g, (match) => {
     const digits = match[0].replace(/\D/g, "");
 
     if (digits.length !== 10 && !(digits.length === 11 && digits.startsWith("1"))) {
