@@ -4,6 +4,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
 import { boundedRasterScale, rasterSize } from "./raster-size";
 import { assertDecodableImage } from "./image-header";
+import { createResourceCache } from "./resource-cache";
 import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
 import { countTextSignals, normalizeDocumentText, truncateText } from "../shared/text";
 
@@ -44,9 +45,6 @@ export type OcrProgressUpdate = {
   ocrPage: number | null;
   ocrPageLimit: number | null;
 };
-
-let workerPromise: Promise<OcrWorker> | null = null;
-let workerStorageRoot: string | null = null;
 
 function getTextPreview(text: string) {
   return truncateText(normalizeDocumentText(text), previewCharacters);
@@ -154,40 +152,22 @@ async function importPdfJs() {
   }>;
 }
 
-async function getWorker(storageRoot: string) {
+const workers = createResourceCache<OcrWorker>(async (storageRoot) => {
   const cacheRoot = getCacheRoot(storageRoot);
-  if (workerPromise && workerStorageRoot === cacheRoot) {
-    return workerPromise;
-  }
-
-  workerStorageRoot = cacheRoot;
-  workerPromise = (async () => {
-    await mkdir(cacheRoot, { recursive: true });
-    const languageRoot = await ensureEnglishLanguageData(storageRoot);
-
-    const worker = await createWorker("eng", OEM.LSTM_ONLY, {
-      langPath: languageRoot,
-      cachePath: cacheRoot,
-      logger: () => undefined,
-      errorHandler: (error) => {
-        console.error(`[ocr] ${String(error)}`);
-      }
-    });
-
-    await worker.setParameters({
-      tessedit_pageseg_mode: PSM.AUTO,
-      preserve_interword_spaces: "1"
-    });
-
-    return worker;
-  })().catch((error) => {
-    workerPromise = null;
-    workerStorageRoot = null;
-    throw error;
+  await mkdir(cacheRoot, { recursive: true });
+  const languageRoot = await ensureEnglishLanguageData(storageRoot);
+  const worker = await createWorker("eng", OEM.LSTM_ONLY, {
+    langPath: languageRoot, cachePath: cacheRoot, logger: () => undefined,
+    errorHandler: (error) => console.error(`[ocr] ${String(error)}`)
   });
-
-  return workerPromise;
-}
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO, preserve_interword_spaces: "1" });
+    return worker;
+  } catch (error) {
+    await worker.terminate().catch(() => undefined);
+    throw error;
+  }
+}, (worker) => worker.terminate());
 
 async function recognizeBuffer(
   buffer: Buffer,
@@ -206,7 +186,7 @@ async function recognizeBuffer(
       ocrPageLimit: context.pageLimit ?? null
     });
 
-    const worker = await getWorker(storageRoot);
+    const worker = await workers.get(storageRoot);
     const result = await worker.recognize(buffer);
     const text = normalizeDocumentText(result.data.text);
     const confidence =
@@ -228,6 +208,7 @@ async function recognizeBuffer(
       note: text ? successNote : `${successNote} No usable text was recovered.`
     });
   } catch (error) {
+    await workers.clear();
     const message = error instanceof Error ? error.message : "Unknown OCR failure";
 
     return buildOcrResult({
@@ -470,17 +451,5 @@ export async function ocrPdfPages(
 }
 
 export async function shutdownOcrWorker() {
-  if (!workerPromise) {
-    return;
-  }
-
-  const worker = await workerPromise.catch(() => null);
-  workerPromise = null;
-  workerStorageRoot = null;
-
-  if (!worker) {
-    return;
-  }
-
-  await worker.terminate().catch(() => undefined);
+  await workers.clear();
 }
