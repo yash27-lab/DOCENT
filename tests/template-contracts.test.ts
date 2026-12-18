@@ -155,3 +155,11 @@ function template(overrides: Partial<DocumentTemplate> = {}): DocumentTemplate {
     ...overrides
   };
 }
+
+test("clipping an extracted value cannot make it pass a validator", () => {
+  const schema = template();
+  schema.fields[0].validator = (value) => value.length === 200;
+  const field = extractWithTemplate(schema, "Value: " + "x".repeat(201)).fields[0];
+  assert.equal(field.value.length,200);
+  assert.equal(field.validation,"Suspect");
+});

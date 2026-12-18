@@ -1,3 +1,5 @@
+import { truncateText } from "../shared/text";
+
 export type ExtractionFieldStatus = "Extracted" | "Detected label" | "Missing";
 
 export type ExtractionFieldValidation = "Valid" | "Suspect" | "Not checked";
@@ -463,7 +465,7 @@ function extractFieldValue(rule: FieldRule, source: string) {
       continue;
     }
 
-    return value.slice(0, maxFieldValueLength).replace(/[\uD800-\uDBFF]$/, "");
+    return value;
   }
 
   return "";
@@ -471,12 +473,14 @@ function extractFieldValue(rule: FieldRule, source: string) {
 
 export function extractWithTemplate(template: DocumentTemplate, source: string): StructuredExtraction {
   const fields: ExtractionField[] = template.fields.map((rule) => {
-    const value = extractFieldValue(rule, source);
+    const captured = extractFieldValue(rule, source);
+    const value = truncateText(captured, maxFieldValueLength);
+    const truncated = captured.length > value.length;
     const labelDetected = rule.labelPatterns.some((pattern) => matchPattern(pattern, source));
 
     if (value) {
-      const validation: ExtractionFieldValidation = rule.validator
-        ? rule.validator(value)
+      const validation: ExtractionFieldValidation = truncated ? "Suspect" : rule.validator
+        ? rule.validator(captured)
           ? "Valid"
           : "Suspect"
         : "Not checked";
