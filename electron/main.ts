@@ -7,7 +7,7 @@ import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspec
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch } from "./inspection-batch";
-import { getTextPageLimit } from "./inspection-text";
+import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
 import { normalizeDocumentText, truncateText } from "../shared/text";
 import { fingerprintDocument } from "./document-snapshot";
 import type {
@@ -267,7 +267,8 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     const info = await parser.getInfo({ parsePageInfo: false });
     const pageLimit = getTextPageLimit(info.total, previewPages);
     const result = await parser.getText({ first: pageLimit, pageJoiner: "\n" });
-    const parsedPreviewText = truncateText(normalizeDocumentText(result.text), previewCharacters);
+    const nativeText = normalizeDocumentText(result.text);
+    const parsedPreviewText = truncateText(nativeText, previewCharacters);
     const metadata: DocumentMetadata = {
       title: String(info.info?.Title ?? ""),
       author: String(info.info?.Author ?? ""),
@@ -282,19 +283,19 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
           status: "Skipped" as const,
           source: "PDF OCR fallback"
         };
-    const previewText = ocr.status === "Completed" && ocr.textPreview ? ocr.textPreview : parsedPreviewText;
+    const { text: previewText, useOcr } = selectPdfPreview(parsedPreviewText, ocr);
     const intelligence = buildDocumentIntelligence(extension, previewText, metadata);
 
     return {
       ...base,
-      parser: ocr.status === "Completed" ? "pdf-parse 2.4.5 + tesseract.js 7.0.0" : "pdf-parse 2.4.5",
+      parser: useOcr ? "pdf-parse 2.4.5 + tesseract.js 7.0.0" : "pdf-parse 2.4.5",
       pageCount: info.total,
       previewText,
-      previewPages: ocr.status === "Completed" ? Math.max(1, ocr.pagesProcessed) : Math.min(info.total, previewPages),
-      extractedCharacters: ocr.status === "Completed" ? Math.max(result.text.length, ocr.extractedCharacters) : result.text.length,
+      previewPages: useOcr ? ocr.pagesProcessed : pageLimit,
+      extractedCharacters: useOcr ? ocr.extractedCharacters : nativeText.length,
       status: "Parsed locally",
       note:
-        ocr.status === "Completed"
+        useOcr
           ? `OCR read ${ocr.pagesProcessed} of ${info.total} ${info.total === 1 ? "page" : "pages"} on this device.`
           : `Read the first ${Math.min(info.total, previewPages)} ${Math.min(info.total, previewPages) === 1 ? "page" : "pages"} on this device.`,
       ocr,
