@@ -1,8 +1,8 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } from "electron";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
-import { inspectionBatchSize, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
+import { inspectionBatchSize, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
 import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
@@ -18,7 +18,7 @@ import { createEmptyPiiScan } from "./pii-detection";
 import {
   createDefaultOcrResult,
   isDirectImageOcrExtension,
-  ocrImageFile,
+  ocrImageBytes,
   ocrPdfPages,
   shouldRunPdfOcr,
   shutdownOcrWorker,
@@ -31,7 +31,6 @@ let mainWindow: BrowserWindow | null = null;
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const previewPages = 2;
-const maxPdfParseBytes = 15 * 1024 * 1024;
 const maxCsvExportBytes = 5 * 1024 * 1024;
 
 function getWorkspaceStatePath() {
@@ -121,8 +120,9 @@ function buildErrorInspection(filePath: string, note: string): DocumentInspectio
 const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
 
 async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number): Promise<DocumentInspection> {
-  const fileStats = await fingerprintDocument(filePath);
   const extension = getExtension(filePath);
+  const captureLimit = extension === "PDF" ? maxPdfParseBytes : isDirectImageOcrExtension(extension) ? maxImageOcrBytes : 0;
+  const fileStats = await fingerprintDocument(filePath, captureLimit);
   const name = path.basename(filePath);
   const sha256 = fileStats.sha256;
   const ocrStorageRoot = getOcrStorageRoot();
@@ -176,7 +176,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
   };
 
   if (isDirectImageOcrExtension(extension)) {
-    const ocr = await ocrImageFile(filePath, fileStats.size, ocrStorageRoot, emitOcrProgress);
+    const ocr = await ocrImageBytes(fileStats.bytes, fileStats.size, ocrStorageRoot, emitOcrProgress);
     const intelligence = buildDocumentIntelligence(extension, ocr.textPreview, base.metadata);
 
     if (ocr.status === "Completed") {
@@ -253,8 +253,9 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     };
   }
 
-  const fileBuffer = await readFile(filePath);
-  const parser = new PDFParse({ data: fileBuffer });
+  const fileBuffer = fileStats.bytes;
+  if (!fileBuffer) throw new Error("PDF snapshot is unavailable.");
+  const parser = new PDFParse({ data: new Uint8Array(fileBuffer) });
 
   try {
     const info = await parser.getInfo({ parsePageInfo: false });
@@ -268,7 +269,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       subject: String(info.info?.Subject ?? "")
     };
     const ocr = shouldRunPdfOcr(parsedPreviewText)
-      ? await ocrPdfPages(filePath, ocrStorageRoot, emitOcrProgress)
+      ? await ocrPdfPages(fileBuffer, ocrStorageRoot, emitOcrProgress)
       : {
           ...createDefaultOcrResult("OCR fallback not required. Extracted PDF text was strong enough for local analysis."),
           status: "Skipped" as const,
@@ -297,7 +298,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown PDF parse error";
-    const ocr = await ocrPdfPages(filePath, ocrStorageRoot, emitOcrProgress);
+    const ocr = await ocrPdfPages(fileBuffer, ocrStorageRoot, emitOcrProgress);
 
     if (ocr.status === "Completed" && ocr.textPreview) {
       const intelligence = buildDocumentIntelligence(extension, ocr.textPreview, base.metadata);

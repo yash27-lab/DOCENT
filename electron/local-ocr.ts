@@ -1,13 +1,13 @@
 import path from "node:path";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
+import { maxImageOcrBytes } from "../shared/limits";
 
 const ocrEngineLabel = "tesseract.js 7.0.0";
 const englishLanguageDataUrl = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz";
 const ocrPreviewCharacters = 5000;
 const minPdfTextSignalCharacters = 120;
-const maxImageOcrBytes = 10 * 1024 * 1024;
 const maxImagePixels = 14_000_000;
 const pdfOcrTargetWidth = 1800;
 const maxPdfOcrPages = 3;
@@ -250,8 +250,8 @@ async function recognizeBuffer(
   }
 }
 
-async function rasterizeImage(filePath: string) {
-  const image = await loadImage(filePath);
+async function rasterizeImage(fileBytes: Buffer) {
+  const image = await loadImage(fileBytes);
   const totalPixels = image.width * image.height;
   const scale = totalPixels > maxImagePixels ? Math.sqrt(maxImagePixels / totalPixels) : 1;
   const width = Math.max(1, Math.round(image.width * scale));
@@ -309,8 +309,8 @@ export function getPdfOcrPageBudget(totalPages: number) {
   return Math.max(1, Math.min(Math.max(1, totalPages), maxPdfOcrPages));
 }
 
-export async function ocrImageFile(
-  filePath: string,
+export async function ocrImageBytes(
+  fileBytes: Buffer | null,
   fileSizeBytes: number,
   storageRoot: string,
   onProgress?: (progress: OcrProgressUpdate) => void
@@ -333,7 +333,8 @@ export async function ocrImageFile(
       ocrPageLimit: 1
     });
 
-    const buffer = await rasterizeImage(filePath);
+    if (!fileBytes) throw new Error("Image snapshot is unavailable.");
+    const buffer = await rasterizeImage(fileBytes);
     return recognizeBuffer(
       buffer,
       storageRoot,
@@ -360,7 +361,7 @@ export async function ocrImageFile(
 }
 
 export async function ocrPdfPages(
-  filePath: string,
+  fileBytes: Buffer,
   storageRoot: string,
   onProgress?: (progress: OcrProgressUpdate) => void
 ): Promise<PdfOcrResult> {
@@ -369,7 +370,7 @@ export async function ocrPdfPages(
 
   try {
     const pdfjs = await importPdfJs();
-    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await readFile(filePath)) });
+    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(fileBytes) });
     document = await loadingTask.promise;
     const pageBudget = getPdfOcrPageBudget(document.numPages);
     const recognizedPages: Array<{ pageNumber: number; text: string }> = [];

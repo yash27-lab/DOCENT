@@ -9,7 +9,7 @@ export function sameFileVersion(left: Version, right: Version): boolean {
     left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
 }
 
-export async function fingerprintDocument(filePath: string) {
+export async function fingerprintDocument(filePath: string, captureLimit = 0) {
   const handle = await open(filePath, "r");
   try {
     const before = await handle.stat({ bigint: true });
@@ -18,9 +18,11 @@ export async function fingerprintDocument(filePath: string) {
     if (!Number.isSafeInteger(size)) throw new Error("File size cannot be represented safely.");
     const hash = createHash("sha256");
     let readSize = 0;
+    const chunks: Buffer[] | null = captureLimit > 0 && size <= captureLimit ? [] : null;
     if (size > 0) {
       for await (const chunk of handle.createReadStream({ autoClose: false, start: 0, end: size - 1 })) {
         hash.update(chunk);
+        chunks?.push(chunk);
         readSize += chunk.length;
       }
     }
@@ -29,7 +31,7 @@ export async function fingerprintDocument(filePath: string) {
     if (readSize !== size || !sameFileVersion(before, after) || !sameFileVersion(before, located)) {
       throw new Error("File changed while DOCENT was reading it. Inspect it again.");
     }
-    return { size, mtime: before.mtime, sha256: hash.digest("hex") };
+    return { size, mtime: before.mtime, sha256: hash.digest("hex"), bytes: chunks ? Buffer.concat(chunks, size) : null };
   } finally {
     await handle.close();
   }

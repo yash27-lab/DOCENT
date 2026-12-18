@@ -24,3 +24,15 @@ test("file replacement or same-size modification invalidates the version", () =>
   assert.equal(sameFileVersion(version, { ...version, ino: 9n }), false);
   assert.equal(sameFileVersion(version, { ...version, ctimeNs: 9n }), false);
 });
+
+test("captured parser bytes and fingerprints come from the same read", async (context) => {
+  const dir = await mkdtemp(join(tmpdir(), "docent-snapshot-"));
+  context.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "sample.pdf");
+  await writeFile(file, "first version");
+  const captured = await fingerprintDocument(file, 128);
+  await writeFile(file, "later version");
+  assert.equal(captured.bytes?.toString(), "first version");
+  assert.equal(captured.sha256, createHash("sha256").update(captured.bytes!).digest("hex"));
+  assert.equal((await fingerprintDocument(file, 1)).bytes, null);
+});
