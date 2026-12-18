@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,4 +36,12 @@ test("captured parser bytes and fingerprints come from the same read", async (co
   assert.equal(captured.bytes?.toString(), "first version");
   assert.equal(captured.sha256, createHash("sha256").update(captured.bytes!).digest("hex"));
   assert.equal((await fingerprintDocument(file, 1)).bytes, null);
+});
+
+test("a named pipe with a document extension is refused before opening", { skip: process.platform === "win32" }, async (context) => {
+  const dir = await mkdtemp(join(tmpdir(), "docent-snapshot-"));
+  context.after(() => rm(dir, { recursive: true, force: true }));
+  const pipe = join(dir, "not-a-file.pdf");
+  execFileSync("mkfifo", [pipe]);
+  await assert.rejects(fingerprintDocument(pipe), /regular file/);
 });
