@@ -108,7 +108,8 @@ const recheckMessages: Record<ReviewReason, string> = {
   "Fields edited": "Field values changed. Check them before making a new decision.",
   "File changed": "The file has changed. Edits for the old version are not carried over.",
   "Inspection failed": "DOCENT could not verify the file. Inspect it again before approving.",
-  "Extraction changed": "The inspection results changed. Edits that no longer match were removed."
+  "Extraction changed": "The inspection results changed. Edits that no longer match were removed.",
+  "Source check failed": "The original file changed or could not be read. Inspect it again before recording a decision."
 };
 
 export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, onNotes, onCorrection, onInspect, onOpenSource, onReveal, onRemove }: DetailProps) {
@@ -174,7 +175,7 @@ export function DocumentPane({ document, duplicateCount, busy, onReviewStatus, o
             <div className="review-grid">
               <label className="review-field">
                 <span>Status</span>
-                <select value={document.review.status} disabled={busy} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
+                <select value={document.review.status} disabled={busy || document.review.requiresReinspection} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
                   {reviewStatuses.map((status) => (
                     <option key={status} disabled={status === "Approved" && !canApprove(document)}>{status}</option>
                   ))}

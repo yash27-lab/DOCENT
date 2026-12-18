@@ -65,7 +65,7 @@ function sanitizeReviewState(value: unknown): ReviewRecord {
   };
 }
 
-const reviewReasons = new Set<ReviewReason>(["Fields edited", "File changed", "Inspection failed", "Extraction changed"]);
+const reviewReasons = new Set<ReviewReason>(["Fields edited", "File changed", "Inspection failed", "Extraction changed", "Source check failed"]);
 
 function readCorrections(document: WorkspaceDocument, input: unknown) {
   const corrections: FieldCorrection[] = [];
@@ -100,6 +100,9 @@ function restoreReview(document: WorkspaceDocument, input: unknown): ReviewRecor
   if (isRecord(input)) {
     if (input.recheckReason && review.status === "Needs review" && reviewReasons.has(input.recheckReason as ReviewReason)) {
       review = { ...review, recheckReason: input.recheckReason as ReviewReason };
+    }
+    if (input.requiresReinspection === true) {
+      review = { ...review, status: "Needs review", reviewedAt: null, recheckReason: "Source check failed", requiresReinspection: true };
     }
     if (input.corrections !== undefined) {
       const { corrections, invalid } = readCorrections(document, input.corrections);

@@ -6,13 +6,17 @@ export function hasFingerprint(document: Pick<WorkspaceDocument, "sha256">): boo
   return /^[a-f0-9]{64}$/i.test(document.sha256);
 }
 
-export function canEditFields(document: WorkspaceDocument): boolean {
+function hasEditableSource(document: WorkspaceDocument): boolean {
   return document.status === "Parsed locally" && hasFingerprint(document) && Boolean(document.extraction.template);
+}
+
+export function canEditFields(document: WorkspaceDocument): boolean {
+  return hasEditableSource(document) && !document.review.requiresReinspection;
 }
 
 export function matchesFieldSource(document: WorkspaceDocument, correction: FieldCorrection): boolean {
   const field = document.extraction.fields.find((item) => item.key === correction.fieldKey);
-  return canEditFields(document) && field !== undefined &&
+  return hasEditableSource(document) && field !== undefined &&
     correction.sourceTemplate === document.extraction.template && correction.sourceSha256 === document.sha256 &&
     correction.sourceValue === field.value && correction.value !== field.value &&
     correction.value.length <= maxCorrectionLength && Number.isFinite(Date.parse(correction.correctedAt));

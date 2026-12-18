@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import type { ReviewRecord } from "../shared/contracts";
-import { applyReinspection, mergeInspectedDocuments } from "../src/workspace/queue";
+import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "../src/workspace/queue";
 import { inspection, invoiceFixture, workspaceDocument } from "./fixtures/workspace";
-import { setFieldCorrection } from "../shared/field-review";
+import { activeCorrections, canEditFields, setFieldCorrection } from "../shared/field-review";
+import { changeReviewStatus } from "../src/workspace/review";
+import { sanitizeWorkspaceState } from "../electron/workspace-codec";
 
 const approval: ReviewRecord = { status: "Approved", notes: "Checked against source.", reviewedAt: "2026-01-01T00:00:00.000Z" };
 
@@ -73,4 +75,20 @@ test("new bytes clear old field edits and changed inspection results reopen an a
   const classified = applyReinspection([file], [{ ...file, analysis: { ...file.analysis, sensitivity: "Restricted" } }])[0];
   assert.equal(classified.review.status, "Needs review");
   assert.equal(classified.review.recheckReason, "Extraction changed");
+});
+
+test("failed source verification requires reinspection before approval or further field edits", () => {
+  const original = invoiceFixture();
+  const edited = setFieldCorrection(original,"total","99.00","2026-12-18T00:00:00Z");
+  const approved = changeReviewStatus(edited,"Approved","2026-12-18T00:01:00Z");
+  const blocked = markUnverifiedSources([approved],[{path:approved.path,reason:"Changed"}])[0];
+  assert.equal(blocked.review.status,"Needs review");
+  assert.equal(canEditFields(blocked),false);
+  assert.equal(changeReviewStatus(blocked,"Approved","2026-12-18T00:02:00Z"),blocked);
+  assert.equal(activeCorrections(blocked)[0].value,"99.00");
+  assert.equal(sanitizeWorkspaceState({version:1,documents:[blocked]})?.documents[0].review.requiresReinspection,true);
+  const refreshed = applyReinspection([blocked],[original])[0];
+  assert.equal(refreshed.review.requiresReinspection,undefined);
+  assert.equal(refreshed.review.status,"Needs review");
+  assert.equal(canEditFields(refreshed),true);
 });

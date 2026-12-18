@@ -8,7 +8,7 @@ import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
 import { extractDroppedPaths, describeReinspection } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
-import { applyReinspection, mergeInspectedDocuments } from "./workspace/queue";
+import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
 import { nextReviewDocument, visibleDocuments, type ReviewFilter } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
@@ -135,6 +135,12 @@ export default function App() {
           ? buildApprovedFieldsCsv(queue)
           : buildQueueCsv(queue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
           kind === "approved-fields" ? approvedFieldDocuments(queue).map(({path, sha256}) => ({path, sha256})) : []);
+      if (result.sourceProblems?.length) {
+        setQueue(current => markUnverifiedSources(current, result.sourceProblems!));
+        setReviewFilter("Needs review");
+        setFilterValue("");
+        setSelectedDocumentId(result.sourceProblems[0].path);
+      }
       setStatusMessage(result.saved ? (result.path ? `Export saved to ${result.path}` : "Export saved.") : result.error ?? "Export canceled.");
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Could not save the export."));

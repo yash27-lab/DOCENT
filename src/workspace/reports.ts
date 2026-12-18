@@ -73,7 +73,7 @@ export function buildInspectionReport(
 
 export function approvedFieldDocuments(queue: readonly WorkspaceDocument[]) {
   return queue.filter((document) =>
-    document.review.status === "Approved" && document.status === "Parsed locally" && hasFingerprint(document) &&
+    document.review.status === "Approved" && !document.review.requiresReinspection && document.status === "Parsed locally" && hasFingerprint(document) &&
     Boolean(document.extraction.template) && document.extraction.fields.length > 0 &&
     activeCorrections(document).length === (document.review.corrections?.length ?? 0)
   );

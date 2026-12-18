@@ -4,7 +4,7 @@ import type { WorkspaceView } from "./review-options";
 
 export type ReviewStatus = "Pending" | "Approved" | "Needs review" | "Rejected";
 
-export type ReviewReason = "Fields edited" | "File changed" | "Inspection failed" | "Extraction changed";
+export type ReviewReason = "Fields edited" | "File changed" | "Inspection failed" | "Extraction changed" | "Source check failed";
 
 export type FieldCorrection = {
   fieldKey: string;
@@ -21,6 +21,7 @@ export type ReviewRecord = {
   reviewedAt: string | null;
   corrections?: FieldCorrection[];
   recheckReason?: ReviewReason;
+  requiresReinspection?: boolean;
 };
 
 export type DocumentInspection = {
