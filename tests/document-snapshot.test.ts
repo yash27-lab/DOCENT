@@ -45,3 +45,14 @@ test("a named pipe with a document extension is refused before opening", { skip:
   execFileSync("mkfifo", [pipe]);
   await assert.rejects(fingerprintDocument(pipe), /regular file/);
 });
+
+test("large files remain metadata-only without hashing or loading their contents", async (context) => {
+  const dir = await mkdtemp(join(tmpdir(), "docent-snapshot-"));
+  context.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "sample.pdf");
+  await writeFile(file, "more than the test limit");
+  const result = await fingerprintDocument(file, 128, 2);
+  assert.ok(result.size > 2);
+  assert.equal(result.sha256, "");
+  assert.equal(result.bytes, null);
+});

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { open, stat } from "node:fs/promises";
+import { maxFingerprintBytes } from "../shared/limits";
 
 type Version = Pick<BigIntStats, "dev" | "ino" | "size" | "mtimeNs" | "ctimeNs">;
 
@@ -9,7 +10,7 @@ export function sameFileVersion(left: Version, right: Version): boolean {
     left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
 }
 
-export async function fingerprintDocument(filePath: string, captureLimit = 0) {
+export async function fingerprintDocument(filePath: string, captureLimit = 0, fingerprintLimit = maxFingerprintBytes) {
   const entry = await stat(filePath, { bigint: true });
   if (!entry.isFile()) throw new Error("Path is not a regular file.");
   // Nonblocking open prevents a replaced FIFO from stalling the inspection.
@@ -20,6 +21,7 @@ export async function fingerprintDocument(filePath: string, captureLimit = 0) {
     if (!sameFileVersion(entry, before)) throw new Error("File changed before inspection could begin.");
     const size = Number(before.size);
     if (!Number.isSafeInteger(size)) throw new Error("File size cannot be represented safely.");
+    if (size > fingerprintLimit) return { size, mtime: before.mtime, sha256: "", bytes: null };
     const hash = createHash("sha256");
     let readSize = 0;
     const chunks: Buffer[] | null = captureLimit > 0 && size <= captureLimit ? [] : null;

@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } from "elect
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
-import { inspectionBatchSize, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
+import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
 import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
@@ -174,6 +174,13 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     },
     pii: createEmptyPiiScan()
   };
+
+  if (!sha256) {
+    return {
+      ...base,
+      note: `File exceeds the ${formatBytes(maxFingerprintBytes)} inspection limit. Only file details are available.`
+    };
+  }
 
   if (isDirectImageOcrExtension(extension)) {
     const ocr = await ocrImageBytes(fileStats.bytes, fileStats.size, ocrStorageRoot, emitOcrProgress);
