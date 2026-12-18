@@ -1,10 +1,10 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type WebContents } from "electron";
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
-import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
-import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
+import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
+import { existingDocumentPath, existingPreviewPath, getExtension, isSupportedDocumentPath, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
+import { writeExportSafely } from "./export-target";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch, inspectionProgressSink } from "./inspection-batch";
 import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
@@ -523,11 +523,14 @@ ipcMain.handle("documents:open-source", async (_event, filePath: unknown) => {
   return (await shell.openPath(file)) === "";
 });
 
-ipcMain.handle("documents:export-report", async (_event, report: InspectionReport) => {
-  const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-  if (!targetWindow) {
-    return { saved: false };
+ipcMain.handle("documents:export-report", async (event, report: InspectionReport) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!targetWindow || !report || !Array.isArray(report.documents) || report.documents.length > maxWorkspaceDocuments ||
+      !report.documents.every((item) => item && isSupportedDocumentPath(item.path))) {
+    return { saved: false, error: "Invalid inspection report." };
   }
+  const contents = `${JSON.stringify(report, null, 2)}\n`;
+  if (Buffer.byteLength(contents, "utf8") > maxWorkspaceBytes) return { saved: false, error: "The report exceeds the local export limit." };
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const result = await dialog.showSaveDialog(targetWindow, {
@@ -535,25 +538,19 @@ ipcMain.handle("documents:export-report", async (_event, report: InspectionRepor
     defaultPath: path.join(app.getPath("documents"), `docent-inspection-report-${timestamp}.json`),
     filters: [{ name: "JSON", extensions: ["json"] }]
   });
+  if (result.canceled || !result.filePath) return { saved: false };
 
-  if (result.canceled || !result.filePath) {
-    return { saved: false };
-  }
-
-  await writeFile(result.filePath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-
-  return {
-    saved: true,
-    path: result.filePath
-  };
+  await writeExportSafely(result.filePath, contents, [getWorkspaceStatePath(), ...report.documents.map(item => item.path)]);
+  return { saved: true, path: result.filePath };
 });
 
-ipcMain.handle("documents:export-csv", async (_event, csv: unknown, kind: unknown = "queue") => {
-  const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-  if (!targetWindow || (kind !== "queue" && kind !== "approved-fields") ||
-    typeof csv !== "string" || !csv.trim() || Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) {
-    return { saved: false };
+ipcMain.handle("documents:export-csv", async (event, csv: unknown, kind: unknown = "queue", protectedPaths: unknown = []) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!targetWindow || (kind !== "queue" && kind !== "approved-fields") || typeof csv !== "string" || !csv.trim() ||
+      !Array.isArray(protectedPaths) || protectedPaths.length > maxWorkspaceDocuments || !protectedPaths.every(isSupportedDocumentPath)) {
+    return { saved: false, error: "Invalid CSV export." };
   }
+  if (Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) return { saved: false, error: "The CSV exceeds the local export limit." };
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const result = await dialog.showSaveDialog(targetWindow, {
@@ -561,17 +558,10 @@ ipcMain.handle("documents:export-csv", async (_event, csv: unknown, kind: unknow
     defaultPath: path.join(app.getPath("documents"), `docent-${kind === "approved-fields" ? "approved-fields" : "queue-summary"}-${timestamp}.csv`),
     filters: [{ name: "CSV", extensions: ["csv"] }]
   });
+  if (result.canceled || !result.filePath) return { saved: false };
 
-  if (result.canceled || !result.filePath) {
-    return { saved: false };
-  }
-
-  await writeFile(result.filePath, csv, "utf8");
-
-  return {
-    saved: true,
-    path: result.filePath
-  };
+  await writeExportSafely(result.filePath, csv, [getWorkspaceStatePath(), ...protectedPaths]);
+  return { saved: true, path: result.filePath };
 });
 
 ipcMain.handle("workspace:load", async () => workspaceStore.load());

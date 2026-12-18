@@ -22,7 +22,7 @@ const docent = {
   revealDocument: (path: string) => ipcRenderer.invoke("documents:reveal", path),
   openSource: (path: string) => ipcRenderer.invoke("documents:open-source", path),
   exportReport: (report: InspectionReport) => ipcRenderer.invoke("documents:export-report", report),
-  exportCsv: (csv: string, kind: CsvExportKind = "queue") => ipcRenderer.invoke("documents:export-csv", csv, kind),
+  exportCsv: (csv: string, kind: CsvExportKind = "queue", sourcePaths: string[] = []) => ipcRenderer.invoke("documents:export-csv", csv, kind, sourcePaths),
   loadWorkspace: () => ipcRenderer.invoke("workspace:load"),
   saveWorkspace: (state: WorkspaceState) => ipcRenderer.invoke("workspace:save", state)
 } satisfies DocentBridge;

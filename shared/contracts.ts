@@ -123,6 +123,7 @@ export type CsvExportKind = "queue" | "approved-fields";
 export interface ExportReportResult {
   saved: boolean;
   path?: string;
+  error?: string;
 }
 
 export interface DocentBridge {
@@ -135,7 +136,7 @@ export interface DocentBridge {
   revealDocument: (path: string) => Promise<boolean>;
   openSource: (path: string) => Promise<boolean>;
   exportReport: (report: InspectionReport) => Promise<ExportReportResult>;
-  exportCsv: (csv: string, kind?: CsvExportKind) => Promise<ExportReportResult>;
+  exportCsv: (csv: string, kind?: CsvExportKind, sourcePaths?: string[]) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;
   saveWorkspace: (state: WorkspaceState) => Promise<boolean>;
 }
