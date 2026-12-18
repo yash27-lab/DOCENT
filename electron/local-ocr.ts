@@ -5,6 +5,7 @@ import { createWorker, OEM, PSM } from "tesseract.js";
 import { boundedRasterScale, rasterSize } from "./raster-size";
 import { assertDecodableImage } from "./image-header";
 import { collectOcrPages } from "./ocr-pages";
+import { disposePdfTask } from "./pdf-resources";
 import { createResourceCache } from "./resource-cache";
 import { atomicWriteFile } from "./atomic-write";
 import { readBoundedDownload, validLanguageData, readCachedLanguageData } from "./language-data";
@@ -120,7 +121,7 @@ async function ensureEnglishLanguageData(storageRoot: string) {
 
 async function importPdfJs() {
   return Function("specifier", "return import(specifier)")("pdfjs-dist/legacy/build/pdf.mjs") as Promise<{
-    getDocument: (source: { data: Uint8Array }) => { promise: Promise<{ numPages: number; getPage: (page: number) => Promise<any>; cleanup: () => void; destroy: () => Promise<void> }> };
+    getDocument: (source: { data: Uint8Array }) => { promise: Promise<{ numPages: number; getPage: (page: number) => Promise<any>; cleanup: () => void }>; destroy: () => Promise<void> };
   }>;
 }
 
@@ -310,12 +311,14 @@ export async function ocrPdfPages(
   storageRoot: string,
   onProgress?: (progress: OcrProgressUpdate) => void
 ): Promise<PdfOcrResult> {
-  let document: { numPages: number; getPage: (page: number) => Promise<any>; cleanup: () => void; destroy: () => Promise<void> } | null = null;
+  type LoadingTask = ReturnType<Awaited<ReturnType<typeof importPdfJs>>["getDocument"]>;
+  let loadingTask: LoadingTask | null = null;
+  let document: Awaited<LoadingTask["promise"]> | null = null;
   const startedAt = Date.now();
 
   try {
     const pdfjs = await importPdfJs();
-    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(fileBytes) });
+    loadingTask = pdfjs.getDocument({ data: new Uint8Array(fileBytes) });
     document = await loadingTask.promise;
     const pageBudget = getPdfOcrPageBudget(document.numPages);
     if (!pageBudget) throw new Error("No valid PDF pages available for OCR.");
@@ -354,7 +357,7 @@ export async function ocrPdfPages(
           onProgress
         );
       } finally {
-        page.cleanup();
+        try { page.cleanup(); } catch { /* Resource cleanup must not replace a page result. */ }
       }
     });
 
@@ -382,10 +385,7 @@ export async function ocrPdfPages(
       totalPages: document?.numPages ?? null
     });
   } finally {
-    if (document) {
-      document.cleanup();
-      await document.destroy().catch(() => undefined);
-    }
+    await disposePdfTask(loadingTask, document);
   }
 }
 
