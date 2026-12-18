@@ -26,3 +26,8 @@ test("caps PDF OCR to a bounded number of pages", () => {
   assert.equal(getPdfOcrPageBudget(2), 2);
   assert.equal(getPdfOcrPageBudget(8), 3);
 });
+
+test("strong non-Latin text does not trigger English OCR; page markers do not count as content", () => {
+  assert.equal(shouldRunPdfOcr("文件内容".repeat(40)), false);
+  assert.equal(shouldRunPdfOcr(Array.from({length: 40}, (_, i) => `-- ${i + 1} of 40 --`).join("\n")), true);
+});

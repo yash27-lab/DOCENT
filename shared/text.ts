@@ -8,3 +8,9 @@ export function normalizeDocumentText(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/\u0000/g, "")
     .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
+
+export function countTextSignals(text: string): number {
+  // Page labels added by parsers are not evidence that document content was read.
+  const content = text.replace(/^\s*-- \d+ of \d+ --\s*$/gm, "").replace(/^Page \d+\s*$/gm, "");
+  return (content.match(/[\p{L}\p{N}]/gu) ?? []).length;
+}

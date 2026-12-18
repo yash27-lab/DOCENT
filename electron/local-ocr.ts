@@ -3,7 +3,7 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
 import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
-import { normalizeDocumentText, truncateText } from "../shared/text";
+import { countTextSignals, normalizeDocumentText, truncateText } from "../shared/text";
 
 const ocrEngineLabel = "tesseract.js 7.0.0";
 const englishLanguageDataUrl = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz";
@@ -46,10 +46,6 @@ export type OcrProgressUpdate = {
 
 let workerPromise: Promise<OcrWorker> | null = null;
 let workerStorageRoot: string | null = null;
-
-function countSignalCharacters(text: string) {
-  return (text.match(/[a-z0-9]/gi) ?? []).length;
-}
 
 function getTextPreview(text: string) {
   return truncateText(normalizeDocumentText(text), previewCharacters);
@@ -298,7 +294,7 @@ export function isDirectImageOcrExtension(extension: string) {
 }
 
 export function shouldRunPdfOcr(previewText: string) {
-  return countSignalCharacters(previewText) < minPdfTextSignalCharacters;
+  return countTextSignals(previewText) < minPdfTextSignalCharacters;
 }
 
 export function getPdfOcrPageBudget(totalPages: number) {
