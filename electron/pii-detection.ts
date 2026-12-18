@@ -70,7 +70,7 @@ export function passesLuhnCheck(digits: string) {
 }
 
 export function isValidAbaRoutingNumber(digits: string) {
-  if (!/^\d{9}$/.test(digits)) {
+  if (!/^\d{9}$/.test(digits) || /^0+$/.test(digits)) {
     return false;
   }
 
