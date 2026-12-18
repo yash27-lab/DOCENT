@@ -4,7 +4,7 @@ import { activeCorrections, hasFingerprint, projectFieldValues } from "../../sha
 
 export function escapeCsvValue(value: string | number | null) {
   let text = value === null ? "" : String(value);
-  if (typeof value === "string" && /^[\u0000-\u0020\u00a0\ufeff]*[=+\-@]|^[\t\r\n]/u.test(text)) {
+  if (typeof value === "string" && /^[\s\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2060\ufeff]*[=+\-@]|^[\t\r\n]/u.test(text.normalize("NFKC"))) {
     text = `'${text}`;
   }
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -80,11 +80,11 @@ export function approvedFieldDocuments(queue: readonly WorkspaceDocument[]) {
 }
 
 export function buildApprovedFieldsCsv(queue: readonly WorkspaceDocument[]) {
-  const header = ["Document", "SHA-256", "Template", "Field key", "Field label", "Value", "Value source", "Format check", "Approved at"];
+  const header = ["Document", "SHA-256", "Template", "Field key", "Field label", "Value", "Value source", "Format check", "Approved at", "Source field status", "Source format check"];
   const rows = approvedFieldDocuments(queue).flatMap((document) =>
     projectFieldValues(document).map((field) => [
       document.name, document.sha256, document.extraction.template, field.fieldKey, field.label,
-      field.value, field.valueSource, field.valueValidation, document.review.reviewedAt
+      field.value, field.valueSource, field.valueValidation, document.review.reviewedAt, field.sourceStatus, field.sourceValidation
     ])
   );
   return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;

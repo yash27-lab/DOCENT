@@ -58,11 +58,12 @@ export function projectFieldValues(document: WorkspaceDocument): ReviewedFieldVa
   const corrections = new Map(activeCorrections(document).map((item) => [item.fieldKey, item]));
   return document.extraction.fields.map((field) => {
     const correction = corrections.get(field.key);
+    const found = field.status === "Extracted" && Boolean(field.value);
     return {
       fieldKey: field.key, label: field.label, sourceValue: field.value, sourceStatus: field.status,
       sourceValidation: field.validation, value: correction?.value ?? field.value,
-      valueSource: correction ? "Manual" : "Extracted",
-      valueValidation: correction ? "Not checked" : field.validation,
+      valueSource: correction ? "Manual" : found ? "Extracted" : "Not found",
+      valueValidation: correction || !found ? "Not checked" : field.validation,
       correctedAt: correction?.correctedAt ?? null
     };
   });

@@ -15,7 +15,7 @@ export function countFingerprint(document: WorkspaceDocument, counts: ReadonlyMa
 
 export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints: ReadonlyMap<string, number>) {
   const summary = {
-    documentsSelected: queue.length, parsedLocally: 0, ocrCompleted: 0, classified: 0, metadataOnly: 0,
+    documentsSelected: queue.length, parsedLocally: 0, ocrCompleted: 0, ocrPartial: 0, classified: 0, metadataOnly: 0,
     issues: 0, restricted: 0, duplicates: 0, totalPages: 0, pendingReview: 0, approved: 0,
     needsReview: 0, rejected: 0, documentsWithPii: 0, highPiiRisk: 0, documentsWithEdits: 0, correctedFields: 0
   };
@@ -25,6 +25,7 @@ export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints
     if (status === "Error") summary.issues++;
     if (status === "Metadata only") summary.metadataOnly++;
     if (ocr.status === "Completed") summary.ocrCompleted++;
+    if (ocr.status === "Partial") summary.ocrPartial++;
     if (analysis.confidence >= 60) summary.classified++;
     if (analysis.sensitivity === "Restricted") summary.restricted++;
     if (countFingerprint(document, fingerprints) > 1) summary.duplicates++;

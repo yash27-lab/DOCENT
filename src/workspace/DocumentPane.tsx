@@ -62,7 +62,8 @@ function IdentifierFindings({ document }: { document: WorkspaceDocument }) {
             ))}
           </ul>
         </>
-      ) : <p>{hasText ? "No matching identifiers in the text DOCENT read." : "No readable text to check."}</p>}
+      ) : <p>{pii.riskLevel !== "None" ? "Saved identifier details are incomplete. Inspect the file again."
+        : hasText ? "No matching identifiers in the text DOCENT read." : "No readable text to check."}</p>}
     </section>
   );
 }

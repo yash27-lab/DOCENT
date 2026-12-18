@@ -75,7 +75,7 @@ export type ReviewedFieldValue = {
   sourceStatus: StructuredExtraction["fields"][number]["status"];
   sourceValidation: StructuredExtraction["fields"][number]["validation"];
   value: string;
-  valueSource: "Extracted" | "Manual";
+  valueSource: "Extracted" | "Manual" | "Not found";
   valueValidation: StructuredExtraction["fields"][number]["validation"];
   correctedAt: string | null;
 };
@@ -86,6 +86,7 @@ export type InspectionReport = {
     documentsSelected: number;
     parsedLocally: number;
     ocrCompleted: number;
+    ocrPartial?: number;
     classified: number;
     metadataOnly: number;
     issues: number;

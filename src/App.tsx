@@ -342,7 +342,7 @@ export default function App() {
             <details className="menu export-menu">
               <summary>Export</summary>
               <div className="menu-card">
-                <p>Exports include the full queue, even when a filter is active.</p>
+                <p>Queue reports include all files. The approved-fields CSV includes only approved records.</p>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("queue")}>Queue summary (.csv)</button>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("report")}>Inspection report (.json)</button>
                 <button className="utility-button" type="button" disabled={!canExport || !approvedExportCount}
