@@ -1,10 +1,12 @@
 import path from "node:path";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
 import { boundedRasterScale, rasterSize } from "./raster-size";
 import { assertDecodableImage } from "./image-header";
 import { createResourceCache } from "./resource-cache";
+import { atomicWriteFile } from "./atomic-write";
+import { validLanguageData, readCachedLanguageData } from "./language-data";
 import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
 import { countTextSignals, normalizeDocumentText, truncateText } from "../shared/text";
 
@@ -117,32 +119,18 @@ function getLanguageRoot(storageRoot: string) {
   return path.join(storageRoot, "tessdata");
 }
 
-async function fileExists(targetPath: string) {
-  try {
-    await stat(targetPath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function ensureEnglishLanguageData(storageRoot: string) {
   const languageRoot = getLanguageRoot(storageRoot);
   const languageFilePath = path.join(languageRoot, "eng.traineddata.gz");
-
-  if (await fileExists(languageFilePath)) {
-    return languageRoot;
-  }
+  if (await readCachedLanguageData(languageFilePath)) return languageRoot;
 
   await mkdir(languageRoot, { recursive: true });
   const response = await fetch(englishLanguageDataUrl);
+  if (!response.ok) throw new Error(`Language data download failed with status ${response.status}`);
 
-  if (!response.ok) {
-    throw new Error(`Language data download failed with status ${response.status}`);
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
-  await writeFile(languageFilePath, Buffer.from(arrayBuffer));
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!validLanguageData(bytes)) throw new Error("OCR language data is incomplete or unreadable.");
+  await atomicWriteFile(languageFilePath, bytes);
   return languageRoot;
 }
 
