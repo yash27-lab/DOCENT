@@ -1,5 +1,6 @@
 import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { maxReviewNotesLength } from "../../shared/limits";
+import { truncateText } from "../../shared/text";
 import { hasFingerprint } from "../../shared/field-review";
 
 export function canApprove(document: WorkspaceDocument): boolean {
@@ -14,7 +15,7 @@ export function changeReviewStatus(document: WorkspaceDocument, status: ReviewSt
 }
 
 export function changeReviewNotes(document: WorkspaceDocument, notes: string): WorkspaceDocument {
-  const boundedNotes = notes.slice(0, maxReviewNotesLength);
+  const boundedNotes = truncateText(notes, maxReviewNotesLength);
   if (document.review.notes === boundedNotes) return document;
   return { ...document, review: { ...document.review, notes: boundedNotes } };
 }

@@ -1,5 +1,6 @@
 import type { FieldCorrection, ReviewedFieldValue, WorkspaceDocument } from "./contracts";
 import { maxCorrectionLength } from "./limits";
+import { truncateText } from "./text";
 
 export function hasFingerprint(document: Pick<WorkspaceDocument, "sha256">): boolean {
   return /^[a-f0-9]{64}$/i.test(document.sha256);
@@ -33,11 +34,11 @@ export function setFieldCorrection(
 ): WorkspaceDocument {
   const field = document.extraction.fields.find((item) => item.key === fieldKey);
   const template = document.extraction.template;
-  if (!template || !field || !canEditFields(document)) return document;
+  if (!template || !field || !canEditFields(document) || !Number.isFinite(Date.parse(correctedAt))) return document;
 
   const corrections = activeCorrections(document);
   const previous = corrections.find((item) => item.fieldKey === fieldKey);
-  const nextValue = value === null ? field.value : value.slice(0, maxCorrectionLength);
+  const nextValue = value === null ? field.value : truncateText(value, maxCorrectionLength);
   if (nextValue === (previous?.value ?? field.value)) return document;
   const next = corrections.filter((item) => item.fieldKey !== fieldKey);
   if (nextValue !== field.value) {

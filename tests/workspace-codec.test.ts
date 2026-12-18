@@ -71,3 +71,15 @@ test("restored metrics use valid counts and identifier findings never display un
   assert.equal(restored?.analysis.sensitivity,"Restricted");
   assert.deepEqual(restored?.pii.findings[0].examples,["***-**-1234"]);
 });
+
+test("an ambiguous restored field key or invented missing value cannot keep an approval", () => {
+  const original = invoiceFixture();
+  for (const fields of [[...original.extraction.fields, original.extraction.fields[0]],
+    original.extraction.fields.map(f=>f.key==="due_date"?{...f,value:"invented",validation:"Valid"}:f)]) {
+    const restored = sanitizeWorkspaceState({version:1,documents:[{...original, extraction:{...original.extraction,fields}}]})?.documents[0];
+    assert.equal(restored?.review.status,"Needs review");
+    assert.equal(restored?.review.reviewedAt,null);
+    assert.equal(new Set(restored?.extraction.fields.map(f=>f.key)).size,restored?.extraction.fields.length);
+    assert.equal(restored?.extraction.fields.find(f=>f.key==="due_date")?.value,"");
+  }
+});

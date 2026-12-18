@@ -158,39 +158,41 @@ function sanitizeAnalysis(value: unknown): DocumentAnalysis {
   };
 }
 
-function sanitizeExtraction(value: unknown): StructuredExtraction {
-  if (!isRecord(value)) {
-    return {
-      template: null,
-      summary: "No structured extraction was available for this document.",
-      fields: []
-    };
+function sanitizeExtraction(value: unknown): { extraction: StructuredExtraction; invalid: boolean } {
+  if (!isRecord(value)) return {
+    extraction: {template: null, summary: "No structured extraction was available for this document.", fields: []}, invalid: false
+  };
+
+  const template = typeof value.template === "string" ? asString(value.template, "", 120) || null : null;
+  const fields: StructuredExtraction["fields"] = [];
+  const seen = new Set<string>();
+  const input = Array.isArray(value.fields) ? value.fields : [];
+  let invalid = input.length > 24 || (!template && input.length > 0);
+  for (const field of input.slice(0, 24)) {
+    if (!isRecord(field) || typeof field.key !== "string" || !field.key.trim() || field.key.length > 80 || seen.has(field.key)) {
+      invalid = true;
+      continue;
+    }
+    if (!template) continue;
+    seen.add(field.key);
+    const sourceValue = typeof field.value === "string" ? field.value : "";
+    const value = truncateText(sourceValue, 200);
+    const extracted = field.status === "Extracted" && Boolean(value.trim());
+    const status = extracted ? "Extracted" : field.status === "Missing" ? "Missing" : "Detected label";
+    if (status !== field.status || (!extracted && sourceValue) || value !== sourceValue) invalid = true;
+    fields.push({
+      key: field.key, label: asString(field.label, "Field", 120),
+      value: extracted ? value : "",
+      confidence: extracted ? Math.max(0, Math.min(100, asNumber(field.confidence))) : status === "Missing" ? 0 : 36,
+      status,
+      validation: !extracted ? "Not checked" : value !== sourceValue ? "Suspect"
+        : field.validation === "Valid" || field.validation === "Suspect" ? field.validation : "Not checked"
+    });
   }
 
-  const fields: StructuredExtraction["fields"] = Array.isArray(value.fields)
-    ? value.fields
-        .filter((entry): entry is Record<string, unknown> => isRecord(entry))
-        .slice(0, 24)
-        .map((field) => ({
-          key: asString(field.key, "field", 80),
-          label: asString(field.label, "Field", 120),
-          value: asString(field.value, "", 200),
-          confidence: Math.max(0, Math.min(100, asNumber(field.confidence, 0))),
-          status: (
-            field.status === "Extracted" || field.status === "Detected label" || field.status === "Missing"
-              ? field.status
-              : "Missing"
-          ) as "Extracted" | "Detected label" | "Missing",
-          validation: (
-            field.validation === "Valid" || field.validation === "Suspect" ? field.validation : "Not checked"
-          ) as "Valid" | "Suspect" | "Not checked"
-        }))
-    : [];
-
   return {
-    template: typeof value.template === "string" ? value.template.slice(0, 120) : null,
-    summary: asString(value.summary, "No structured extraction was available for this document.", 600),
-    fields
+    extraction: { template, summary: asString(value.summary, "No structured extraction was available for this document.", 600), fields },
+    invalid
   };
 }
 
@@ -246,6 +248,7 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     return null;
   }
 
+  const decodedExtraction = sanitizeExtraction(value.extraction);
   const document: WorkspaceDocument = {
     id: filePath,
     name: asString(value.name, path.basename(filePath), 240),
@@ -267,12 +270,16 @@ function sanitizeWorkspaceDocument(value: unknown): WorkspaceDocument | null {
     ocr: sanitizeOcrResult(value.ocr),
     metadata: sanitizeMetadata(value.metadata),
     analysis: sanitizeAnalysis(value.analysis),
-    extraction: sanitizeExtraction(value.extraction),
+    extraction: decodedExtraction.extraction,
     pii: sanitizePiiScan(value.pii),
     review: sanitizeReviewState(value.review)
   };
   if (document.pii.riskLevel === "High") document.analysis.sensitivity = "Restricted";
-  return { ...document, review: restoreReview(document, value.review) };
+  const review = restoreReview(document, value.review);
+  return { ...document, review: decodedExtraction.invalid
+    ? { ...review, status: "Needs review", reviewedAt: null, recheckReason: "Extraction changed", corrections: [] }
+    : review
+  };
 }
 
 function sanitizeWorkspaceView(input: unknown, documents: readonly WorkspaceDocument[]): WorkspaceView {

@@ -39,3 +39,11 @@ test("corrections cannot be applied to another source file or a changed field", 
     ...source.extraction, fields: source.extraction.fields.map((field) => field.key === "total" ? { ...field, value: "99.00" } : field)
   } }), []);
 });
+
+test("manual edits reject invalid timestamps and do not split Unicode at the value limit", () => {
+  const file = invoiceFixture();
+  assert.equal(setFieldCorrection(file,"total","12","not a timestamp"),file);
+  const prefix = "x".repeat(499);
+  const edited = setFieldCorrection(file,"total",prefix+"😀","2026-12-18T00:00:00Z");
+  assert.equal(activeCorrections(edited)[0].value,prefix);
+});
