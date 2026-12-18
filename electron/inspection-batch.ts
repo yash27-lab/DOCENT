@@ -29,3 +29,9 @@ export async function runInspectionBatch(
   }
   return results;
 }
+
+export function inspectionProgressSink(target: { isDestroyed: () => boolean; send: (channel: string, update: InspectionProgress) => void }) {
+  return (update: InspectionProgress) => {
+    if (!target.isDestroyed()) target.send("inspection:progress", update);
+  };
+}

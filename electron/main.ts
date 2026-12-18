@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type WebContents } from "electron";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
@@ -6,7 +6,7 @@ import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParse
 import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
-import { runInspectionBatch } from "./inspection-batch";
+import { runInspectionBatch, inspectionProgressSink } from "./inspection-batch";
 import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
 import { hasReadableText, normalizeDocumentText, truncateText } from "../shared/text";
 import { fingerprintDocument } from "./document-snapshot";
@@ -41,10 +41,6 @@ function getWorkspaceStatePath() {
 
 function getOcrStorageRoot() {
   return path.join(app.getPath("userData"), "ocr");
-}
-
-function sendInspectionProgress(progress: InspectionProgress) {
-  mainWindow?.webContents.send("inspection:progress", progress);
 }
 
 function isSafeExternalUrl(rawUrl: string) {
@@ -117,7 +113,7 @@ function buildErrorInspection(filePath: string, note: string): DocumentInspectio
 
 const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
 
-async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number): Promise<DocumentInspection> {
+async function inspectDocument(filePath: string, currentFileIndex: number, totalFiles: number, reportProgress: (update: InspectionProgress) => void): Promise<DocumentInspection> {
   const extension = getExtension(filePath);
   const captureLimit = extension === "PDF" ? maxPdfParseBytes : isDirectImageOcrExtension(extension) ? maxImageOcrBytes : 0;
   const fileStats = await fingerprintDocument(filePath, captureLimit);
@@ -125,7 +121,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
   const sha256 = fileStats.sha256;
   const ocrStorageRoot = getOcrStorageRoot();
   const emitOcrProgress = (progress: OcrProgressUpdate) => {
-    sendInspectionProgress({
+    reportProgress({
       stage: "Running OCR",
       currentFileIndex,
       totalFiles,
@@ -365,8 +361,9 @@ function enqueueInspection<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function inspectDocuments(filePaths: string[]) {
-  return runInspectionBatch(filePaths, inspectDocument, buildErrorInspection, sendInspectionProgress);
+async function inspectDocuments(filePaths: string[], sender: WebContents) {
+  const progress = inspectionProgressSink(sender);
+  return runInspectionBatch(filePaths, (file, index, total) => inspectDocument(file, index, total, progress), buildErrorInspection, progress);
 }
 
 async function createWindow() {
@@ -405,6 +402,7 @@ async function createWindow() {
   });
 
   const closingWindow = mainWindow;
+  closingWindow.on("closed", () => { if (mainWindow === closingWindow) mainWindow = null; });
   closingWindow.webContents.on("will-prevent-unload", (event) => {
     const choice = dialog.showMessageBoxSync(closingWindow, {
       type: "warning",
@@ -460,7 +458,7 @@ app.on("window-all-closed", () => {
   }
 });
 
-app.on("before-quit", () => {
+app.on("will-quit", () => {
   void shutdownOcrWorker();
 });
 
@@ -481,8 +479,8 @@ ipcMain.handle("app:open-external", async (_event, url: string) => {
   return true;
 });
 
-ipcMain.handle("documents:pick", async () => {
-  const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+ipcMain.handle("documents:pick", async (event) => {
+  const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow) {
     return [];
   }
@@ -505,11 +503,11 @@ ipcMain.handle("documents:pick", async () => {
   if (result.filePaths.length > maxWorkspaceDocuments) {
     throw new Error(`Select no more than ${maxWorkspaceDocuments} files at a time.`);
   }
-  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments)));
+  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments), event.sender));
 });
 
-ipcMain.handle("documents:inspect", async (_event, filePaths: unknown) =>
-  enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(filePaths, inspectionBatchSize)))
+ipcMain.handle("documents:inspect", async (event, filePaths: unknown) =>
+  enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(filePaths, inspectionBatchSize), event.sender))
 );
 
 ipcMain.handle("documents:reveal", async (_event, filePath: unknown) => {
