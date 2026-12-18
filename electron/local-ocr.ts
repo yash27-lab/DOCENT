@@ -2,13 +2,13 @@ import path from "node:path";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
+import { boundedRasterScale, rasterSize } from "./raster-size";
 import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
 import { countTextSignals, normalizeDocumentText, truncateText } from "../shared/text";
 
 const ocrEngineLabel = "tesseract.js 7.0.0";
 const englishLanguageDataUrl = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz";
 const minPdfTextSignalCharacters = 120;
-const maxImagePixels = 14_000_000;
 const pdfOcrTargetWidth = 1800;
 const maxPdfOcrPages = 3;
 const contrastFactor = 1.45;
@@ -244,10 +244,8 @@ async function recognizeBuffer(
 
 async function rasterizeImage(fileBytes: Buffer) {
   const image = await loadImage(fileBytes);
-  const totalPixels = image.width * image.height;
-  const scale = totalPixels > maxImagePixels ? Math.sqrt(maxImagePixels / totalPixels) : 1;
-  const width = Math.max(1, Math.round(image.width * scale));
-  const height = Math.max(1, Math.round(image.height * scale));
+  const scale = boundedRasterScale(image.width, image.height, 1);
+  const { width, height } = rasterSize(image.width * scale, image.height * scale);
   const canvas = createCanvas(width, height);
   const context = canvas.getContext("2d");
   context.fillStyle = "#ffffff";
@@ -381,9 +379,10 @@ export async function ocrPdfPages(
         });
 
         const baseViewport = page.getViewport({ scale: 1 });
-        const scale = Math.max(1.8, pdfOcrTargetWidth / Math.max(baseViewport.width, 1));
+        const scale = boundedRasterScale(baseViewport.width, baseViewport.height, Math.max(1.8, pdfOcrTargetWidth / Math.max(baseViewport.width, 1)));
         const viewport = page.getViewport({ scale });
-        const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+        const { width, height } = rasterSize(viewport.width, viewport.height);
+        const canvas = createCanvas(width, height);
         const context = canvas.getContext("2d");
         context.fillStyle = "#ffffff";
         context.fillRect(0, 0, canvas.width, canvas.height);
