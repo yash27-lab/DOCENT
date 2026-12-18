@@ -311,7 +311,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     const message = error instanceof Error ? error.message : "Unknown PDF parse error";
     const ocr = await ocrPdfPages(fileBuffer, ocrStorageRoot, emitOcrProgress);
 
-    if (ocr.status === "Completed" && hasReadableText(ocr.textPreview)) {
+    if ((ocr.status === "Completed" || ocr.status === "Partial") && hasReadableText(ocr.textPreview)) {
       const intelligence = buildDocumentIntelligence(extension, ocr.textPreview, base.metadata);
 
       return {

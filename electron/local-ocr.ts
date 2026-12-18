@@ -4,6 +4,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
 import { boundedRasterScale, rasterSize } from "./raster-size";
 import { assertDecodableImage } from "./image-header";
+import { collectOcrPages } from "./ocr-pages";
 import { createResourceCache } from "./resource-cache";
 import { atomicWriteFile } from "./atomic-write";
 import { readBoundedDownload, validLanguageData, readCachedLanguageData } from "./language-data";
@@ -22,7 +23,7 @@ const directImageOcrExtensions = new Set(["PNG", "JPG", "JPEG"]);
 
 type OcrWorker = Awaited<ReturnType<typeof createWorker>>;
 
-export type OcrStatus = "Not run" | "Completed" | "Skipped" | "Failed";
+export type OcrStatus = "Not run" | "Completed" | "Partial" | "Skipped" | "Failed";
 
 export type OcrResult = {
   status: OcrStatus;
@@ -71,21 +72,6 @@ function applyScanCleanup(canvas: { width: number; height: number; getContext: (
   }
 
   context.putImageData(imageData, 0, 0);
-}
-
-function joinRecognizedPages(pages: Array<{ pageNumber: number; text: string }>) {
-  return pages
-    .map((page) => `Page ${page.pageNumber}\n${page.text}`)
-    .join("\n\n")
-    .trim();
-}
-
-function getAverageConfidence(confidences: number[]) {
-  if (confidences.length === 0) {
-    return null;
-  }
-
-  return Math.round(confidences.reduce((total, value) => total + value, 0) / confidences.length);
 }
 
 function buildOcrResult(result: Partial<OcrResult> = {}): OcrResult {
@@ -202,7 +188,7 @@ async function recognizeBuffer(
       source,
       engine: ocrEngineLabel,
       durationMs: Date.now() - startedAt,
-      pagesProcessed: context.pagesProcessed ?? 0,
+      pagesProcessed: 0,
       pageLimit: context.pageLimit ?? null,
       preprocessing: context.preprocessing ?? "None",
       note: `Local OCR failed: ${message}`
@@ -235,7 +221,7 @@ export function sanitizeOcrResult(value: unknown) {
 
   const record = value as Record<string, unknown>;
   const status =
-    record.status === "Completed" || record.status === "Skipped" || record.status === "Failed" || record.status === "Not run"
+    record.status === "Completed" || record.status === "Partial" || record.status === "Skipped" || record.status === "Failed" || record.status === "Not run"
       ? record.status
       : "Not run";
   const asNullableNumber = (input: unknown) => (typeof input === "number" && Number.isFinite(input) ? input : null);
@@ -333,12 +319,9 @@ export async function ocrPdfPages(
     document = await loadingTask.promise;
     const pageBudget = getPdfOcrPageBudget(document.numPages);
     if (!pageBudget) throw new Error("No valid PDF pages available for OCR.");
-    const recognizedPages: Array<{ pageNumber: number; text: string }> = [];
-    const confidences: number[] = [];
-    let completedPages = 0;
-
-    for (let pageNumber = 1; pageNumber <= pageBudget; pageNumber += 1) {
-      const page = await document.getPage(pageNumber);
+    const doc = document;
+    const collected = await collectOcrPages(pageBudget, async (pageNumber) => {
+      const page = await doc.getPage(pageNumber);
 
       try {
         onProgress?.({
@@ -358,11 +341,11 @@ export async function ocrPdfPages(
         await page.render({ canvasContext: context as never, viewport }).promise;
         applyScanCleanup(canvas);
 
-        const recognized = await recognizeBuffer(
+        return await recognizeBuffer(
           canvas.toBuffer("image/png"),
           storageRoot,
           "PDF OCR fallback",
-          `OCR fallback completed locally on ${pageBudget} page(s) out of ${document.numPages}.`,
+          `OCR fallback completed locally on ${pageBudget} page(s) out of ${doc.numPages}.`,
           {
             pagesProcessed: pageNumber,
             pageLimit: pageBudget,
@@ -370,51 +353,21 @@ export async function ocrPdfPages(
           },
           onProgress
         );
-
-        if (recognized.status !== "Completed") {
-          if (recognizedPages.length === 0) {
-            return buildPdfOcrResult({
-              ...recognized,
-              totalPages: document.numPages,
-              pagesProcessed: completedPages,
-              pageLimit: pageBudget,
-              preprocessing: "Scan cleanup",
-              durationMs: Date.now() - startedAt
-            });
-          }
-
-          break;
-        }
-
-        completedPages += 1;
-
-        if (recognized.textPreview) {
-          recognizedPages.push({ pageNumber, text: recognized.textPreview });
-        }
-
-        if (recognized.confidence !== null) {
-          confidences.push(recognized.confidence);
-        }
       } finally {
         page.cleanup();
       }
-    }
-
-    const combinedText = joinRecognizedPages(recognizedPages);
+    });
 
     return buildPdfOcrResult({
-      status: "Completed",
-      source: "PDF OCR fallback",
-      engine: ocrEngineLabel,
-      confidence: getAverageConfidence(confidences),
-      durationMs: Date.now() - startedAt,
-      pagesProcessed: completedPages,
-      pageLimit: pageBudget,
-      preprocessing: "Scan cleanup",
-      extractedCharacters: combinedText.length,
-      textPreview: getTextPreview(combinedText),
-      note: `OCR fallback completed locally on ${completedPages} page(s) out of ${document.numPages}. Scan cleanup was applied before recognition.`,
-      totalPages: document.numPages
+      status: collected.failure ? (collected.text ? "Partial" : "Failed") : "Completed",
+      source: "PDF OCR fallback", engine: ocrEngineLabel,
+      confidence: collected.confidence, durationMs: Date.now() - startedAt,
+      pagesProcessed: collected.pagesProcessed, pageLimit: pageBudget, preprocessing: "Scan cleanup",
+      extractedCharacters: collected.extractedCharacters, textPreview: getTextPreview(collected.text),
+      note: collected.failure
+        ? `OCR read ${collected.pagesProcessed} of ${pageBudget} attempted pages before stopping. ${collected.failure}`
+        : `OCR read ${collected.pagesProcessed} of ${doc.numPages} PDF pages.`,
+      totalPages: doc.numPages
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown PDF OCR failure";
