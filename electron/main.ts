@@ -7,6 +7,7 @@ import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspec
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch } from "./inspection-batch";
+import { getTextPageLimit } from "./inspection-text";
 import { fingerprintDocument } from "./document-snapshot";
 import type {
   DocumentInspection,
@@ -262,11 +263,13 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
 
   const fileBuffer = fileStats.bytes;
   if (!fileBuffer) throw new Error("PDF snapshot is unavailable.");
-  const parser = new PDFParse({ data: new Uint8Array(fileBuffer) });
+  let parser: PDFParse | undefined;
 
   try {
+    parser = new PDFParse({ data: new Uint8Array(fileBuffer) });
     const info = await parser.getInfo({ parsePageInfo: false });
-    const result = await parser.getText({ first: Math.min(info.total, previewPages) });
+    const pageLimit = getTextPageLimit(info.total, previewPages);
+    const result = await parser.getText({ first: pageLimit });
     const parsedPreviewText = normalizeText(result.text).slice(0, previewCharacters);
     const metadata: DocumentMetadata = {
       title: String(info.info?.Title ?? ""),
@@ -346,7 +349,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       }
     };
   } finally {
-    await parser.destroy().catch(() => undefined);
+    await parser?.destroy().catch(() => undefined);
   }
 }
 
