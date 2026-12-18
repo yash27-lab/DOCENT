@@ -191,3 +191,8 @@ test("field format validators accept and reject expected shapes", () => {
   assert.equal(isPlausibleDate("March 3, 2026"), true);
   assert.equal(isPlausibleDate("44/99/1988"), false);
 });
+
+test("equally supported competing document templates require review instead of guessing", () => {
+  const result = buildTemplateExtraction("Form W-9\nRequest for Taxpayer Identification Number and Certification\nForm I-9\nEmployment Eligibility Verification\nFederal tax classification\nDepartment of Homeland Security\nEmployee information and attestation");
+  assert.equal(result, null);
+});

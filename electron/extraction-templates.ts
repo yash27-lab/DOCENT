@@ -427,6 +427,8 @@ export function scoreTemplate(template: DocumentTemplate, source: string) {
 
 export function detectTemplate(source: string): TemplateMatch | null {
   let best: TemplateMatch | null = null;
+  let bestAnchors = 0;
+  let ambiguous = false;
 
   for (const template of documentTemplates) {
     const { anchorHits, score } = scoreTemplate(template, source);
@@ -436,12 +438,16 @@ export function detectTemplate(source: string): TemplateMatch | null {
       continue;
     }
 
-    if (!best || score > best.score) {
+    if (!best || score > best.score || (score === best.score && anchorHits > bestAnchors)) {
       best = { template, score };
+      bestAnchors = anchorHits;
+      ambiguous = false;
+    } else if (score === best.score && anchorHits === bestAnchors) {
+      ambiguous = true;
     }
   }
 
-  return best;
+  return ambiguous ? null : best;
 }
 
 function extractFieldValue(rule: FieldRule, source: string) {
