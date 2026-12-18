@@ -5,7 +5,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
 import { inspectionBatchSize, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
-import { existingDocumentPath, existingPreviewPath, getExtension, supportedDocumentExtensions } from "./document-paths";
+import { existingDocumentPath, existingPreviewPath, getExtension, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import type {
@@ -131,37 +131,6 @@ async function hashFile(filePath: string) {
       resolve(hash.digest("hex"));
     });
   });
-}
-
-function sanitizeInspectablePaths(input: unknown, limit = inspectionBatchSize) {
-  if (!Array.isArray(input)) {
-    return [];
-  }
-
-  const uniquePaths = new Set<string>();
-
-  for (const entry of input) {
-    if (typeof entry !== "string") {
-      continue;
-    }
-
-    const trimmed = entry.trim();
-    if (!trimmed || !path.isAbsolute(trimmed)) {
-      continue;
-    }
-
-    if (!supportedDocumentExtensions.has(getExtension(trimmed))) {
-      continue;
-    }
-
-    uniquePaths.add(trimmed);
-
-    if (uniquePaths.size >= limit) {
-      break;
-    }
-  }
-
-  return [...uniquePaths];
 }
 
 const workspaceStore = createWorkspaceStore(getWorkspaceStatePath, sanitizeWorkspaceState);
@@ -583,7 +552,7 @@ ipcMain.handle("documents:pick", async () => {
 });
 
 ipcMain.handle("documents:inspect", async (_event, filePaths: unknown) =>
-  enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(filePaths)))
+  enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(filePaths, inspectionBatchSize)))
 );
 
 ipcMain.handle("documents:reveal", async (_event, filePath: unknown) => {

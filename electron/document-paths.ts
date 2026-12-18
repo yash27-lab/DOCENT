@@ -22,6 +22,17 @@ export async function existingDocumentPath(value: unknown): Promise<string | nul
   }
 }
 
+export function sanitizeInspectablePaths(input: unknown, limit: number): string[] {
+  if (!Array.isArray(input)) return [];
+  const unique = new Set<string>();
+  for (const entry of input) {
+    if (!isSupportedDocumentPath(entry)) continue;
+    unique.add(entry);
+    if (unique.size > limit) throw new Error(`Inspect at most ${limit} files at a time.`);
+  }
+  return [...unique];
+}
+
 export async function existingPreviewPath(value: unknown): Promise<string | null> {
   const file = await existingDocumentPath(value);
   if (!file || !canOpenSourceExtension(getExtension(file))) return null;
