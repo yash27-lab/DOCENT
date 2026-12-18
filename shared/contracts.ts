@@ -120,10 +120,14 @@ export interface DocentMetadata {
 
 export type CsvExportKind = "queue" | "approved-fields";
 
+export type ApprovedSource = { path: string; sha256: string };
+export type SourceProblem = { path: string; reason: "Changed" | "Unavailable" };
+
 export interface ExportReportResult {
   saved: boolean;
   path?: string;
   error?: string;
+  sourceProblems?: SourceProblem[];
 }
 
 export interface DocentBridge {
@@ -136,7 +140,7 @@ export interface DocentBridge {
   revealDocument: (path: string) => Promise<boolean>;
   openSource: (path: string) => Promise<boolean>;
   exportReport: (report: InspectionReport) => Promise<ExportReportResult>;
-  exportCsv: (csv: string, kind?: CsvExportKind, sourcePaths?: string[]) => Promise<ExportReportResult>;
+  exportCsv: (csv: string, kind?: CsvExportKind, sourcePaths?: string[], approvedSources?: ApprovedSource[]) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;
   saveWorkspace: (state: WorkspaceState) => Promise<boolean>;
 }

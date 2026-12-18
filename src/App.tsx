@@ -133,7 +133,8 @@ export default function App() {
         ? await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue))
         : await window.docent.exportCsv(kind === "approved-fields"
           ? buildApprovedFieldsCsv(queue)
-          : buildQueueCsv(queue, duplicateFingerprintCounts), kind, queue.map((document) => document.path));
+          : buildQueueCsv(queue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
+          kind === "approved-fields" ? approvedFieldDocuments(queue).map(({path, sha256}) => ({path, sha256})) : []);
       setStatusMessage(result.saved ? (result.path ? `Export saved to ${result.path}` : "Export saved.") : result.error ?? "Export canceled.");
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Could not save the export."));
@@ -362,7 +363,7 @@ export default function App() {
           {isRunning && (
             <p>{inspectionProgress ? <><strong>{inspectionProgressLabel}</strong> · {inspectionProgress.fileName} · {inspectionProgress.detail}</> : "Preparing files…"}</p>
           )}
-          {isExporting && <p>Saving report…</p>}
+          {isExporting && <p>Preparing and saving export…</p>}
           {!isRunning && statusMessage && <p>{statusMessage}</p>}
         </div>
 

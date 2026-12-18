@@ -5,6 +5,7 @@ import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParse
 import { existingDocumentPath, existingPreviewPath, getExtension, isSupportedDocumentPath, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
 import { writeExportSafely } from "./export-target";
+import { readApprovedSources, verifyApprovedSources } from "./source-verification";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch, inspectionProgressSink } from "./inspection-batch";
 import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
@@ -544,13 +545,14 @@ ipcMain.handle("documents:export-report", async (event, report: InspectionReport
   return { saved: true, path: result.filePath };
 });
 
-ipcMain.handle("documents:export-csv", async (event, csv: unknown, kind: unknown = "queue", protectedPaths: unknown = []) => {
+ipcMain.handle("documents:export-csv", async (event, csv: unknown, kind: unknown = "queue", protectedPaths: unknown = [], approvedSources: unknown = []) => {
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow || (kind !== "queue" && kind !== "approved-fields") || typeof csv !== "string" || !csv.trim() ||
       !Array.isArray(protectedPaths) || protectedPaths.length > maxWorkspaceDocuments || !protectedPaths.every(isSupportedDocumentPath)) {
     return { saved: false, error: "Invalid CSV export." };
   }
   if (Buffer.byteLength(csv, "utf8") > maxCsvExportBytes) return { saved: false, error: "The CSV exceeds the local export limit." };
+  const sources = kind === "approved-fields" ? readApprovedSources(approvedSources) : [];
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const result = await dialog.showSaveDialog(targetWindow, {
@@ -560,7 +562,11 @@ ipcMain.handle("documents:export-csv", async (event, csv: unknown, kind: unknown
   });
   if (result.canceled || !result.filePath) return { saved: false };
 
-  await writeExportSafely(result.filePath, csv, [getWorkspaceStatePath(), ...protectedPaths]);
+  const sourceProblems = await verifyApprovedSources(sources);
+  if (sourceProblems.length) {
+    return { saved: false, error: "Approved files have changed or cannot be read. Inspect them again before exporting.", sourceProblems };
+  }
+  await writeExportSafely(result.filePath, csv, [getWorkspaceStatePath(), ...protectedPaths, ...sources.map(source => source.path)]);
   return { saved: true, path: result.filePath };
 });
 
