@@ -3,6 +3,7 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
 import { boundedRasterScale, rasterSize } from "./raster-size";
+import { assertDecodableImage } from "./image-header";
 import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
 import { countTextSignals, normalizeDocumentText, truncateText } from "../shared/text";
 
@@ -243,6 +244,7 @@ async function recognizeBuffer(
 }
 
 async function rasterizeImage(fileBytes: Buffer) {
+  assertDecodableImage(fileBytes);
   const image = await loadImage(fileBytes);
   const scale = boundedRasterScale(image.width, image.height, 1);
   const { width, height } = rasterSize(image.width * scale, image.height * scale);
