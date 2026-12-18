@@ -6,7 +6,7 @@ import { boundedRasterScale, rasterSize } from "./raster-size";
 import { assertDecodableImage } from "./image-header";
 import { createResourceCache } from "./resource-cache";
 import { atomicWriteFile } from "./atomic-write";
-import { validLanguageData, readCachedLanguageData } from "./language-data";
+import { readBoundedDownload, validLanguageData, readCachedLanguageData } from "./language-data";
 import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
 import { countTextSignals, normalizeDocumentText, truncateText } from "../shared/text";
 
@@ -125,10 +125,8 @@ async function ensureEnglishLanguageData(storageRoot: string) {
   if (await readCachedLanguageData(languageFilePath)) return languageRoot;
 
   await mkdir(languageRoot, { recursive: true });
-  const response = await fetch(englishLanguageDataUrl);
-  if (!response.ok) throw new Error(`Language data download failed with status ${response.status}`);
-
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const response = await fetch(englishLanguageDataUrl, { signal: AbortSignal.timeout(25_000) });
+  const bytes = await readBoundedDownload(response);
   if (!validLanguageData(bytes)) throw new Error("OCR language data is incomplete or unreadable.");
   await atomicWriteFile(languageFilePath, bytes);
   return languageRoot;

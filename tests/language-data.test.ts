@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { atomicWriteFile } from "../electron/atomic-write";
-import { readCachedLanguageData, validLanguageData } from "../electron/language-data";
+import { readBoundedDownload, readCachedLanguageData, validLanguageData } from "../electron/language-data";
 
 test("only complete nonempty gzip language files are reused", async (context) => {
   const dir = await mkdtemp(join(tmpdir(), "docent-language-"));
@@ -21,4 +21,11 @@ test("only complete nonempty gzip language files are reused", async (context) =>
   assert.equal(await readCachedLanguageData(file), true);
   assert.deepEqual(await readFile(file), valid);
   assert.deepEqual(await readdir(dir), ["eng.traineddata.gz"]);
+});
+
+test("language data downloads stop at their byte limits without trusting a missing header", async () => {
+  assert.equal((await readBoundedDownload(new Response("abc"), 3)).toString(), "abc");
+  await assert.rejects(readBoundedDownload(new Response("abcdef"), 3), /exceeds/);
+  await assert.rejects(readBoundedDownload(new Response("x", {headers: {"content-length": "100"}}), 3), /exceeds/);
+  await assert.rejects(readBoundedDownload(new Response("", {status: 503}), 3), /503/);
 });

@@ -19,3 +19,31 @@ export async function readCachedLanguageData(file: string): Promise<boolean> {
     return info.isFile() && info.size <= maxLanguageDownloadBytes && validLanguageData(await readFile(file));
   } catch { return false; }
 }
+
+export async function readBoundedDownload(response: Response, limit = maxLanguageDownloadBytes): Promise<Buffer> {
+  if (!response.ok) throw new Error(`Language data download failed with status ${response.status}`);
+  const declared = Number(response.headers.get("content-length"));
+  if (declared > limit) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error("Language data download exceeds the local limit.");
+  }
+  if (!response.body) throw new Error("Language data download has no body.");
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("Language data download exceeds the local limit.");
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks, size);
+  } finally {
+    reader.releaseLock();
+  }
+}
