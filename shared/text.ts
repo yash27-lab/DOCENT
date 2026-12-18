@@ -14,3 +14,7 @@ export function countTextSignals(text: string): number {
   const content = text.replace(/^\s*-- \d+ of \d+ --\s*$/gm, "").replace(/^Page \d+\s*$/gm, "");
   return (content.match(/[\p{L}\p{N}]/gu) ?? []).length;
 }
+
+export function hasReadableText(value: string): boolean {
+  return countTextSignals(value) > 0;
+}

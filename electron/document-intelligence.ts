@@ -1,5 +1,6 @@
 import { buildTemplateExtraction, type StructuredExtraction } from "./extraction-templates";
 import { createEmptyPiiScan, scanForPii, type PiiScan } from "./pii-detection";
+import { hasReadableText } from "../shared/text";
 
 export type {
   ExtractionField,
@@ -180,7 +181,7 @@ export function buildDocumentIntelligence(
   metadata: DocumentMetadata
 ): DocumentIntelligence {
   const extension = fileExtension.trim().replace(/^\./, "").toUpperCase();
-  if (!previewText.trim() || !ocrCapableExtensions.has(extension)) {
+  if (!hasReadableText(previewText) || !ocrCapableExtensions.has(extension)) {
     return buildFallbackIntelligence(extension);
   }
 

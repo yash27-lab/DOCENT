@@ -8,7 +8,7 @@ import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch } from "./inspection-batch";
 import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
-import { normalizeDocumentText, truncateText } from "../shared/text";
+import { hasReadableText, normalizeDocumentText, truncateText } from "../shared/text";
 import { fingerprintDocument } from "./document-snapshot";
 import type {
   DocumentInspection,
@@ -185,6 +185,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     const intelligence = buildDocumentIntelligence(extension, ocr.textPreview, base.metadata);
 
     if (ocr.status === "Completed") {
+      const readable = hasReadableText(ocr.textPreview);
       return {
         ...base,
         parser: ocr.engine ?? "tesseract.js",
@@ -192,8 +193,8 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
         previewText: ocr.textPreview,
         previewPages: 1,
         extractedCharacters: ocr.extractedCharacters,
-        status: "Parsed locally",
-        note: ocr.note,
+        status: readable ? "Parsed locally" : "Metadata only",
+        note: readable ? ocr.note : "OCR did not recover readable text. File details are available.",
         ocr,
         analysis: intelligence.analysis,
         extraction: intelligence.extraction,
@@ -284,6 +285,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
           source: "PDF OCR fallback"
         };
     const { text: previewText, useOcr } = selectPdfPreview(parsedPreviewText, ocr);
+    const readable = hasReadableText(previewText);
     const intelligence = buildDocumentIntelligence(extension, previewText, metadata);
 
     return {
@@ -293,9 +295,10 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
       previewText,
       previewPages: useOcr ? ocr.pagesProcessed : pageLimit,
       extractedCharacters: useOcr ? ocr.extractedCharacters : nativeText.length,
-      status: "Parsed locally",
+      status: readable ? "Parsed locally" : "Metadata only",
       note:
-        useOcr
+        !readable ? "No readable text was recovered. File details are available."
+        : useOcr
           ? `OCR read ${ocr.pagesProcessed} of ${info.total} ${info.total === 1 ? "page" : "pages"} on this device.`
           : `Read the first ${Math.min(info.total, previewPages)} ${Math.min(info.total, previewPages) === 1 ? "page" : "pages"} on this device.`,
       ocr,
@@ -308,7 +311,7 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     const message = error instanceof Error ? error.message : "Unknown PDF parse error";
     const ocr = await ocrPdfPages(fileBuffer, ocrStorageRoot, emitOcrProgress);
 
-    if (ocr.status === "Completed" && ocr.textPreview) {
+    if (ocr.status === "Completed" && hasReadableText(ocr.textPreview)) {
       const intelligence = buildDocumentIntelligence(extension, ocr.textPreview, base.metadata);
 
       return {

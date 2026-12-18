@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { hasReadableText } from "../../shared/text";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewStatuses } from "../../shared/review-options";
 import { canApprove } from "./review";
@@ -43,7 +44,7 @@ function Facts({ values }: { values: [string, string | number | null][] }) {
 
 function IdentifierFindings({ document }: { document: WorkspaceDocument }) {
   const { pii } = document;
-  const hasText = Boolean(document.previewText.trim() || document.ocr.textPreview.trim() || document.extractedCharacters);
+  const hasText = hasReadableText(document.previewText) || hasReadableText(document.ocr.textPreview);
   return (
     <section className="review-section">
       <h4>Personal and payment identifiers</h4>

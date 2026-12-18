@@ -174,3 +174,9 @@ test("keeps clean business text at standard sensitivity with no findings", () =>
   assert.equal(result.pii.riskLevel, "None");
   assert.equal(result.analysis.sensitivity, "Standard");
 });
+
+test("punctuation and parser page labels do not make an unreadable scan standard sensitivity", () => {
+  const result = buildDocumentIntelligence("PDF", "!?\n-- 1 of 1 --", { title: "", author: "", creator: "", producer: "", subject: "" });
+  assert.equal(result.analysis.sensitivity, "Unknown");
+  assert.equal(result.extraction.template, null);
+});
