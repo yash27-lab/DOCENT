@@ -2,11 +2,11 @@ import path from "node:path";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createWorker, OEM, PSM } from "tesseract.js";
-import { maxImageOcrBytes } from "../shared/limits";
+import { maxImageOcrBytes, previewCharacters } from "../shared/limits";
+import { normalizeDocumentText, truncateText } from "../shared/text";
 
 const ocrEngineLabel = "tesseract.js 7.0.0";
 const englishLanguageDataUrl = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz";
-const ocrPreviewCharacters = 5000;
 const minPdfTextSignalCharacters = 120;
 const maxImagePixels = 14_000_000;
 const pdfOcrTargetWidth = 1800;
@@ -47,16 +47,12 @@ export type OcrProgressUpdate = {
 let workerPromise: Promise<OcrWorker> | null = null;
 let workerStorageRoot: string | null = null;
 
-function normalizeText(text: string) {
-  return text.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-}
-
 function countSignalCharacters(text: string) {
   return (text.match(/[a-z0-9]/gi) ?? []).length;
 }
 
 function getTextPreview(text: string) {
-  return normalizeText(text).slice(0, ocrPreviewCharacters);
+  return truncateText(normalizeDocumentText(text), previewCharacters);
 }
 
 function clampColor(value: number) {
@@ -215,7 +211,7 @@ async function recognizeBuffer(
 
     const worker = await getWorker(storageRoot);
     const result = await worker.recognize(buffer);
-    const text = normalizeText(result.data.text);
+    const text = normalizeDocumentText(result.data.text);
     const confidence =
       typeof result.data.confidence === "number" && Number.isFinite(result.data.confidence)
         ? Math.max(0, Math.min(100, Math.round(result.data.confidence)))
@@ -292,7 +288,7 @@ export function sanitizeOcrResult(value: unknown) {
     pageLimit: asNullableNumber(record.pageLimit),
     preprocessing: record.preprocessing === "Scan cleanup" ? "Scan cleanup" : "None",
     extractedCharacters: typeof record.extractedCharacters === "number" && Number.isFinite(record.extractedCharacters) ? Math.max(0, record.extractedCharacters) : 0,
-    textPreview: typeof record.textPreview === "string" ? record.textPreview.slice(0, ocrPreviewCharacters) : "",
+    textPreview: typeof record.textPreview === "string" ? truncateText(record.textPreview, previewCharacters) : "",
     note: typeof record.note === "string" ? record.note.slice(0, 1000) : "OCR not run."
   });
 }

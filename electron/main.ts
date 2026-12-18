@@ -8,6 +8,7 @@ import { sanitizeWorkspaceState } from "./workspace-codec";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch } from "./inspection-batch";
 import { getTextPageLimit } from "./inspection-text";
+import { normalizeDocumentText, truncateText } from "../shared/text";
 import { fingerprintDocument } from "./document-snapshot";
 import type {
   DocumentInspection,
@@ -61,10 +62,6 @@ function isAllowedNavigation(targetUrl: string) {
   }
 
   return targetUrl.startsWith("file://");
-}
-
-function normalizeText(text: string) {
-  return text.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function formatBytes(value: number) {
@@ -269,8 +266,8 @@ async function inspectDocument(filePath: string, currentFileIndex: number, total
     parser = new PDFParse({ data: new Uint8Array(fileBuffer) });
     const info = await parser.getInfo({ parsePageInfo: false });
     const pageLimit = getTextPageLimit(info.total, previewPages);
-    const result = await parser.getText({ first: pageLimit });
-    const parsedPreviewText = normalizeText(result.text).slice(0, previewCharacters);
+    const result = await parser.getText({ first: pageLimit, pageJoiner: "\n" });
+    const parsedPreviewText = truncateText(normalizeDocumentText(result.text), previewCharacters);
     const metadata: DocumentMetadata = {
       title: String(info.info?.Title ?? ""),
       author: String(info.info?.Author ?? ""),

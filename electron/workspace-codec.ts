@@ -1,4 +1,5 @@
 import path from "node:path";
+import { truncateText } from "../shared/text";
 import { maxCorrectionLength, maxReviewNotesLength, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
 import type { FieldCorrection, ReviewReason, ReviewRecord, ReviewStatus, WorkspaceDocument, WorkspaceState } from "../shared/contracts";
 import { hasFingerprint, matchesFieldSource } from "../shared/field-review";
@@ -17,7 +18,7 @@ function asString(value: unknown, fallback = "", maxLength = 2000) {
     return fallback;
   }
 
-  return value.slice(0, maxLength);
+  return truncateText(value, maxLength);
 }
 
 function asNumber(value: unknown, fallback = 0) {
@@ -36,7 +37,7 @@ function asStringArray(value: unknown, maxItems = 16, maxLength = 180) {
   return value
     .filter((entry): entry is string => typeof entry === "string")
     .slice(0, maxItems)
-    .map((entry) => entry.slice(0, maxLength));
+    .map((entry) => truncateText(entry, maxLength));
 }
 
 function createDefaultReviewState(): ReviewRecord {
