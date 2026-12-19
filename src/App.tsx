@@ -301,8 +301,12 @@ export default function App() {
   const inspectionProgressLabel = formatInspectionProgress(inspectionProgress);
   function focusReview() {
     const heading = document.getElementById("detail-title");
-    if (window.matchMedia("(max-width: 720px)").matches) heading?.scrollIntoView({ block: "start" });
-    heading?.focus({ preventScroll: true });
+    if (!heading) return;
+    const bounds = heading.getBoundingClientRect();
+    if (window.matchMedia("(max-width: 720px)").matches || bounds.top < 12 || bounds.bottom > window.innerHeight - 12) {
+      heading.scrollIntoView({ block: "start" });
+    }
+    heading.focus({ preventScroll: true });
   }
 
   const resetFilters = () => {
