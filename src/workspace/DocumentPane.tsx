@@ -199,7 +199,7 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
             <Facts values={[
               ["Document type", document.analysis.documentClass],
               ["Sensitivity", document.analysis.sensitivity],
-              ["Confidence", document.analysis.confidence > 0 ? `${document.analysis.confidence}%` : null]
+              ["Classification match score", document.analysis.confidence > 0 ? `${document.analysis.confidence}%` : null]
             ]} />
           </section>
           <IdentifierFindings document={document} />

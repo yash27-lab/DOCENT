@@ -321,3 +321,4 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .preview-search { margin-top: 10px; display: grid; gap: 5px; }
 .preview-search .search-shell { max-width: 380px; }
 .text-preview mark { background: #f9e6a7; color: inherit; }
+.preview-coverage { margin: 0 0 5px; font-size: 0.81rem; color: var(--muted); }
