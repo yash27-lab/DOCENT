@@ -9,7 +9,7 @@ import { setFieldCorrection } from "../shared/field-review";
 import { extractDroppedPaths, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
-import { nextReviewDocument, visibleDocuments, type ReviewFilter } from "./workspace/query";
+import { countReviewFilters, matchingDocuments, nextReviewDocument, reviewDocuments } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
 import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv } from "./workspace/reports";
@@ -56,19 +56,12 @@ export default function App() {
   const duplicateFingerprintCounts = useMemo(() => countFingerprints(queue), [queue]);
   const summary = useMemo(() => summarizeQueue(queue, duplicateFingerprintCounts), [queue, duplicateFingerprintCounts]);
   const approvedExportCount = useMemo(() => approvedFieldDocuments(queue).length, [queue]);
-  const filteredQueue = useMemo(
-    () => visibleDocuments(queue, filterValue, reviewFilter, sortOrder, attentionFilter, duplicateFingerprintCounts),
-    [queue, filterValue, reviewFilter, sortOrder, attentionFilter, duplicateFingerprintCounts]
+  const matchedQueue = useMemo(
+    () => matchingDocuments(queue, filterValue, attentionFilter, duplicateFingerprintCounts),
+    [queue, filterValue, attentionFilter, duplicateFingerprintCounts]
   );
-  const reviewFilterCounts = useMemo(() => {
-    const counts = new Map<ReviewFilter, number>([["All", queue.length], ["Awaiting review", summary.pendingReview + summary.needsReview]]);
-
-    for (const item of queue) {
-      counts.set(item.review.status, (counts.get(item.review.status) ?? 0) + 1);
-    }
-
-    return counts;
-  }, [queue, summary.pendingReview, summary.needsReview]);
+  const filteredQueue = useMemo(() => reviewDocuments(matchedQueue, reviewFilter, sortOrder), [matchedQueue, reviewFilter, sortOrder]);
+  const reviewFilterCounts = useMemo(() => countReviewFilters(matchedQueue), [matchedQueue]);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -419,7 +412,7 @@ export default function App() {
               </div>
             )}
             <QueueFilters disabled={fieldDraftOpen || !workspaceReady} search={filterValue} reviewFilter={reviewFilter} attention={attentionFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
-              onSearch={setFilterValue} onReviewFilter={setReviewFilter} onAttention={setAttentionFilter} onSort={setSortOrder} />
+              onSearch={setFilterValue} onReviewFilter={setReviewFilter} onAttention={setAttentionFilter} onSort={setSortOrder} onReset={resetFilters} />
             <QueueList locked={fieldDraftOpen} documents={filteredQueue} queueSize={queue.length} selectedId={selectedDocument?.id ?? null}
               fingerprints={duplicateFingerprintCounts} onSelect={setSelectedDocumentId} onAdd={handlePickDocuments}
               canAdd={canInspect} onReset={resetFilters} />

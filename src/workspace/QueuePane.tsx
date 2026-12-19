@@ -15,9 +15,10 @@ interface QueueFiltersProps {
   onReviewFilter: (value: ReviewFilter) => void;
   onSort: (value: QueueSortOrder) => void;
   onAttention: (value: AttentionFilter) => void;
+  onReset: () => void;
 }
 
-export function QueueFilters({ search, reviewFilter, sort, attention, reviewCounts, onSearch, onReviewFilter, onSort, onAttention, disabled }: QueueFiltersProps) {
+export function QueueFilters({ search, reviewFilter, sort, attention, reviewCounts, onSearch, onReviewFilter, onSort, onAttention, onReset, disabled }: QueueFiltersProps) {
   return (
     <div className="queue-filters">
       <div className="panel-toolbar">
@@ -52,6 +53,8 @@ export function QueueFilters({ search, reviewFilter, sort, attention, reviewCoun
           </button>
         ))}
       </div>
+      {(search.trim() || reviewFilter !== "All" || attention !== "All files") &&
+        <button className="utility-button reset-filters" type="button" disabled={disabled} onClick={onReset}>Reset filters</button>}
     </div>
   );
 }

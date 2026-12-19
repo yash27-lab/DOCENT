@@ -316,3 +316,4 @@ dd { margin: 4px 0 0; font-weight: 600; }
 }
 .inspection-alert { color: var(--text); background: var(--accent-soft); }
 .queue-filters .search-shell { grid-column: 1 / -1; }
+.reset-filters { margin: 0 0 8px; font-size: 0.78rem; padding: 5px 8px; }

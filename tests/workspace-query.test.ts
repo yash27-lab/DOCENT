@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextReviewDocument, parseSearchTerms, visibleDocuments } from "../src/workspace/query";
+import { countReviewFilters, matchingDocuments, nextReviewDocument, parseSearchTerms, visibleDocuments } from "../src/workspace/query";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
 
@@ -74,4 +74,17 @@ test("inspection and duplicate filters keep the review filter independent", () =
   assert.deepEqual(visibleDocuments(items,"","All","added","Duplicates"),[ready,copy]);
   assert.deepEqual(visibleDocuments(items,"","All","added","Inspection issues"),[failed]);
   assert.deepEqual(visibleDocuments(items,"restricted","All","added","Restricted"),[restricted]);
+});
+
+test("review counts include only search and attention matches before the review filter is applied", () => {
+  const pending = workspaceDocument("invoice.pdf",{status:"Error",review:{status:"Pending",notes:"",reviewedAt:null}});
+  const needs = workspaceDocument("invoice-two.pdf",{status:"Error",review:{status:"Needs review",notes:"",reviewedAt:null}});
+  const other = workspaceDocument("other.pdf",{status:"Error",review:{status:"Approved",notes:"",reviewedAt:null}});
+  const queue = [pending,needs,other];
+  const matched = matchingDocuments(queue,"invoice","Inspection issues",new Map());
+  const counts = countReviewFilters(matched);
+  assert.equal(counts.get("All"),2);
+  assert.equal(counts.get("Awaiting review"),2);
+  assert.equal(counts.get("Pending"),1);
+  assert.equal(counts.get("Approved")??0,0);
 });

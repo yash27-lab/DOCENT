@@ -73,26 +73,33 @@ function buildSearchText(item: WorkspaceDocument) {
     .join(" "));
 }
 
-export function visibleDocuments(
-  queue: readonly WorkspaceDocument[],
-  search: string,
-  reviewFilter: ReviewFilter,
-  sort: QueueSortOrder,
-  attention: AttentionFilter = "All files",
-  fingerprints: ReadonlyMap<string, number> = countFingerprints(queue)
+export function matchingDocuments(
+  queue: readonly WorkspaceDocument[], search: string, attention: AttentionFilter,
+  fingerprints: ReadonlyMap<string, number>
 ) {
   const terms = parseSearchTerms(search);
-  const items = queue.filter((document) => {
+  return queue.filter(document => {
     if (!matchesAttention(document, attention, fingerprints)) return false;
-    if (reviewFilter === "Awaiting review") {
-      if (!isAwaitingReview(document.review.status)) return false;
-    } else if (reviewFilter !== "All" && document.review.status !== reviewFilter) {
-      return false;
-    }
-    if (terms.length === 0) return true;
+    if (!terms.length) return true;
     const text = buildSearchText(document);
-    return terms.every((term) => text.includes(term));
+    return terms.every(term => text.includes(term));
   });
+}
+
+export function countReviewFilters(documents: readonly WorkspaceDocument[]) {
+  const counts = new Map<ReviewFilter, number>([["All", documents.length], ["Awaiting review", 0]]);
+  for (const item of documents) {
+    counts.set(item.review.status, (counts.get(item.review.status) ?? 0) + 1);
+    if (isAwaitingReview(item.review.status)) counts.set("Awaiting review", (counts.get("Awaiting review") ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function reviewDocuments(
+  documents: readonly WorkspaceDocument[], reviewFilter: ReviewFilter, sort: QueueSortOrder
+) {
+  const items = documents.filter(document => reviewFilter === "All" ||
+    (reviewFilter === "Awaiting review" ? isAwaitingReview(document.review.status) : document.review.status === reviewFilter));
   if (sort === "name") items.sort((left, right) => fileNameOrder.compare(left.name, right.name));
   if (sort === "size") items.sort((left, right) => right.fileSizeBytes - left.fileSizeBytes);
   if (sort === "pages") items.sort((left, right) => (right.pageCount ?? -1) - (left.pageCount ?? -1));
@@ -102,6 +109,13 @@ export function visibleDocuments(
     return timeA === timeB ? 0 : timeA > timeB ? -1 : 1;
   });
   return items;
+}
+
+export function visibleDocuments(
+  queue: readonly WorkspaceDocument[], search: string, reviewFilter: ReviewFilter, sort: QueueSortOrder,
+  attention: AttentionFilter = "All files", fingerprints: ReadonlyMap<string, number> = countFingerprints(queue)
+) {
+  return reviewDocuments(matchingDocuments(queue, search, attention, fingerprints), reviewFilter, sort);
 }
 
 export function nextReviewDocument(documents: readonly WorkspaceDocument[], selectedId: string | null): WorkspaceDocument | null {
