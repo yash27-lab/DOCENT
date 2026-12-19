@@ -1,4 +1,4 @@
-import type { InspectionReport, WorkspaceDocument } from "../../shared/contracts";
+import type { ExportScope, InspectionReport, ReportContext, WorkspaceDocument } from "../../shared/contracts";
 import { countFingerprint, summarizeQueue } from "./summary";
 import { activeCorrections, hasFingerprint, projectFieldValues } from "../../shared/field-review";
 
@@ -59,10 +59,12 @@ export function buildQueueCsv(queue: readonly WorkspaceDocument[], fingerprintCo
 export function buildInspectionReport(
   queue: readonly WorkspaceDocument[],
   fingerprintCounts: ReadonlyMap<string, number>,
-  activeFilter: string
+  activeFilter: string,
+  context?: ReportContext
 ): InspectionReport {
   return {
     generatedAt: new Date().toISOString(),
+    ...(context ? { context } : {}),
     summary: { ...summarizeQueue(queue, fingerprintCounts), activeFilter: activeFilter.trim() || null },
     documents: queue.map((item) => {
       const duplicateCount = countFingerprint(item, fingerprintCounts);
@@ -88,4 +90,18 @@ export function buildApprovedFieldsCsv(queue: readonly WorkspaceDocument[]) {
     ])
   );
   return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;
+}
+
+export function documentsForExport(queue: readonly WorkspaceDocument[], shown: readonly WorkspaceDocument[], scope: ExportScope) {
+  return scope === "shown" ? shown : queue;
+}
+
+export function reportContext(
+  scope: ExportScope, totalQueueDocuments: number,
+  view: Omit<NonNullable<ReportContext["appliedView"]>, "search"> & { search: string }
+): ReportContext {
+  return {
+    scope, totalQueueDocuments, duplicateCountsScope: "queue",
+    appliedView: scope === "shown" ? { ...view, search: view.search.trim() || null } : null
+  };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, escapeCsvValue } from "../src/workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, escapeCsvValue, reportContext } from "../src/workspace/reports";
 import { countFingerprints } from "../src/workspace/summary";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
@@ -75,4 +75,36 @@ test("inspection summaries count partial OCR separately from completed OCR", () 
   const summary = buildInspectionReport([file],countFingerprints([file]),"").summary;
   assert.equal(summary.ocrCompleted,0);
   assert.equal(summary.ocrPartial,1);
+});
+
+test("inspection issue totals include stale sources and partial OCR without double counting", () => {
+  const original = workspaceDocument("sample.pdf");
+  const partial = {...original,ocr:{...original.ocr,status:"Partial" as const},review:{...original.review,requiresReinspection:true}};
+  const error = workspaceDocument("failed.pdf",{status:"Error"});
+  const report = buildInspectionReport([partial,error],countFingerprints([partial,error]),"");
+  assert.equal(report.summary.issues,1);
+  assert.equal(report.summary.inspectionIssues,2);
+});
+
+test("shown-file exports contain only their chosen documents", () => {
+  const approved = invoiceFixture("approved.pdf");
+  const pending = workspaceDocument("pending.pdf");
+  const queue = [approved,pending];
+  assert.equal(documentsForExport(queue,[pending],"queue"),queue);
+  const shown = documentsForExport(queue,[pending],"shown");
+  assert.deepEqual(shown,[pending]);
+  assert.equal(approvedFieldDocuments(shown).length,0);
+  assert.ok(!buildQueueCsv(shown,countFingerprints(queue)).includes("approved.pdf"));
+});
+
+test("report context records whether filters and ordering were actually applied", () => {
+  const first = workspaceDocument("one.pdf");
+  const second = workspaceDocument("two.pdf");
+  const view = {search:"  one  ",reviewFilter:"All" as const,attentionFilter:"Duplicates" as const,sortOrder:"name" as const};
+  const report = buildInspectionReport([first],countFingerprints([first,second]),"one",reportContext("shown",2,view));
+  assert.equal(report.context?.scope,"shown");
+  assert.equal(report.context?.appliedView?.search,"one");
+  assert.equal(report.context?.totalQueueDocuments,2);
+  assert.equal(report.documents[0].duplicateCount,2);
+  assert.equal(reportContext("queue",2,view).appliedView,null);
 });

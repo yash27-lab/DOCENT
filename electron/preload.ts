@@ -5,7 +5,7 @@ import type { ApprovedSource, CsvExportKind, DocentBridge, InspectionProgress, I
 const docent = {
   getMetadata: () => ipcRenderer.invoke("app:get-metadata"),
   openExternal: (url: string) => ipcRenderer.invoke("app:open-external", url),
-  pickDocuments: () => ipcRenderer.invoke("documents:pick"),
+  pickDocumentPaths: () => ipcRenderer.invoke("documents:pick-paths"),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   inspectDocuments: (paths: string[]) => ipcRenderer.invoke("documents:inspect", paths),
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => {
@@ -21,7 +21,7 @@ const docent = {
   },
   revealDocument: (path: string) => ipcRenderer.invoke("documents:reveal", path),
   openSource: (path: string) => ipcRenderer.invoke("documents:open-source", path),
-  exportReport: (report: InspectionReport) => ipcRenderer.invoke("documents:export-report", report),
+  exportReport: (report: InspectionReport, sourcePaths: string[] = []) => ipcRenderer.invoke("documents:export-report", report, sourcePaths),
   exportCsv: (csv: string, kind: CsvExportKind = "queue", sourcePaths: string[] = [], approvedSources: ApprovedSource[] = []) => ipcRenderer.invoke("documents:export-csv", csv, kind, sourcePaths, approvedSources),
   loadWorkspace: () => ipcRenderer.invoke("workspace:load"),
   saveWorkspace: (state: WorkspaceState) => ipcRenderer.invoke("workspace:save", state)

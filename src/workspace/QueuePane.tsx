@@ -1,28 +1,35 @@
-import type { KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { revealDelta } from "./navigation";
 import type { WorkspaceDocument } from "../../shared/contracts";
-import { reviewFilterOptions, type QueueSortOrder, type ReviewFilter } from "./query";
+import { attentionFilterOptions, reviewFilterOptions, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "./query";
 import { countFingerprint } from "./summary";
 import { activeCorrections } from "../../shared/field-review";
+import { inspectionWarnings } from "./inspection-state";
 
 interface QueueFiltersProps {
   disabled?: boolean;
   search: string;
   reviewFilter: ReviewFilter;
   sort: QueueSortOrder;
+  attention: AttentionFilter;
   reviewCounts: ReadonlyMap<ReviewFilter, number>;
   onSearch: (value: string) => void;
   onReviewFilter: (value: ReviewFilter) => void;
   onSort: (value: QueueSortOrder) => void;
+  onAttention: (value: AttentionFilter) => void;
+  onReset: () => void;
 }
 
-export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearch, onReviewFilter, onSort, disabled }: QueueFiltersProps) {
+export function QueueFilters({ search, reviewFilter, sort, attention, reviewCounts, onSearch, onReviewFilter, onSort, onAttention, onReset, disabled }: QueueFiltersProps) {
   return (
     <div className="queue-filters">
       <div className="panel-toolbar">
         <label className="search-shell">
           <span className="search-label">Search documents</span>
-          <input className="search-input" disabled={disabled} type="search" maxLength={240} placeholder="Name, text, values, or notes"
-            value={search} onChange={(event) => onSearch(event.target.value)} />
+          <input id="queue-search" aria-keyshortcuts="Control+F Meta+F" className="search-input" disabled={disabled} type="search" maxLength={240} placeholder='Name, text, or "exact phrase"'
+            value={search} onChange={(event) => onSearch(event.target.value)} onKeyDown={event => {
+              if (event.key === "Escape" && search) { event.preventDefault(); onSearch(""); }
+            }} />
         </label>
         <label className="sort-shell">
           <span className="search-label">Sort</span>
@@ -31,6 +38,14 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
             <option value="name">File name</option>
             <option value="size">Largest first</option>
             <option value="pages">Most pages</option>
+            <option value="modified">Recently modified</option>
+          </select>
+        </label>
+        <label className="sort-shell">
+          <span className="search-label">Show files</span>
+          <select className="sort-select attention-select" disabled={disabled} value={attention}
+            onChange={event => onAttention(event.target.value as AttentionFilter)}>
+            {attentionFilterOptions.map(option => <option key={option}>{option}</option>)}
           </select>
         </label>
       </div>
@@ -42,6 +57,8 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
           </button>
         ))}
       </div>
+      {(search.trim() || reviewFilter !== "All" || attention !== "All files") &&
+        <button className="utility-button reset-filters" type="button" disabled={disabled} onClick={onReset}>Reset filters</button>}
     </div>
   );
 }
@@ -65,6 +82,16 @@ function formatSize(bytes: number) {
 }
 
 export function QueueList({ documents, queueSize, selectedId, fingerprints, onSelect, onAdd, canAdd, onReset, locked }: QueueListProps) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const selected = list?.querySelector<HTMLButtonElement>('[aria-current="true"]');
+    if (!list || !selected) return;
+    const bounds = list.getBoundingClientRect();
+    const row = selected.getBoundingClientRect();
+    list.scrollTop += revealDelta(bounds.top, bounds.bottom, row.top, row.bottom);
+  }, [documents, selectedId]);
+
   function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
     if (locked || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
@@ -75,7 +102,7 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
       : event.key === "End" ? buttons.length - 1
       : Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
     onSelect(documents[next].id);
-    buttons[next].focus();
+    buttons[next].focus({ preventScroll: true });
   }
 
   if (documents.length === 0) {
@@ -91,13 +118,13 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
   }
 
   return (
-    <ul className="queue-list" aria-label="Documents" onKeyDown={moveFocus}>
+    <ul className="queue-list" ref={listRef} aria-label="Documents" onKeyDown={moveFocus}>
       {documents.map((document, index) => {
         const selected = document.id === selectedId;
         const canTab = selected || (selectedId === null && index === 0);
         const correctionCount = activeCorrections(document).length;
         const flags = [
-          document.status === "Error" ? "Inspection failed" : null,
+          ...inspectionWarnings(document),
           document.analysis.sensitivity === "Restricted" ? "Restricted" : null,
           document.pii.riskLevel === "High" ? "High identifier risk" : null,
           countFingerprint(document, fingerprints) > 1 ? "Duplicate" : null

@@ -27,7 +27,7 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
     void bridge.loadWorkspace().then((workspace) => {
       if (!active) return;
       const restored = workspace
-        ? { queue: workspace.documents, filterValue: workspace.filterValue, view: workspace.view ?? defaultWorkspaceView }
+        ? { queue: workspace.documents, filterValue: workspace.filterValue, view: { ...defaultWorkspaceView, ...workspace.view } }
         : emptyWorkspace;
       setSaved(restored);
       setHasStoredSnapshot(workspace !== null);
@@ -111,6 +111,7 @@ export function useWorkspace(bridge?: Pick<DocentBridge, "loadWorkspace" | "save
     setFilterValue,
     setReviewFilter: (value: WorkspaceView["reviewFilter"]) => setView("reviewFilter", value),
     setSortOrder: (value: WorkspaceView["sortOrder"]) => setView("sortOrder", value),
+    setAttentionFilter: (value: WorkspaceView["attentionFilter"]) => setView("attentionFilter", value),
     setSelectedDocumentId: (value: WorkspaceView["selectedDocumentId"]) => setView("selectedDocumentId", value),
     ready: phase === "ready",
     loading: phase === "loading",

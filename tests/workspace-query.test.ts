@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextReviewDocument, visibleDocuments } from "../src/workspace/query";
+import { countReviewFilters, matchingDocuments, nextReviewDocument, parseSearchTerms, previousReviewDocument, visibleDocuments } from "../src/workspace/query";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
 
@@ -41,4 +41,59 @@ test("awaiting-review navigation follows displayed order, wraps once, and skips 
   assert.equal(nextReviewDocument(visible, second.id), first);
   assert.equal(nextReviewDocument([approved, first], first.id), null);
   assert.equal(nextReviewDocument(visible, null), first);
+});
+
+test("quoted search terms match phrases including line breaks without losing other words", () => {
+  const first = workspaceDocument("invoice.pdf",{previewText:"Payment\nterms: Net 30"});
+  const other = workspaceDocument("invoice-two.pdf",{previewText:"Payment conditions and other terms"});
+  assert.deepEqual(parseSearchTerms('invoice "payment terms"'),["invoice","payment terms"]);
+  assert.deepEqual(visibleDocuments([first,other],'invoice "PAYMENT TERMS"',"All","added"),[first]);
+  assert.deepEqual(parseSearchTerms('invoice "payment terms'),["invoice","payment terms"]);
+});
+
+test("fingerprints and source-review reasons are searchable without matching other files", () => {
+  const first = workspaceDocument("one.pdf",{sha256:"c3".repeat(32),review:{status:"Needs review",notes:"",reviewedAt:null,requiresReinspection:true,recheckReason:"Source check failed"}});
+  const second = workspaceDocument("two.pdf",{sha256:"b4".repeat(32)});
+  assert.deepEqual(visibleDocuments([first,second],"C3C3C3","All","added"),[first]);
+  assert.deepEqual(visibleDocuments([first,second],'"source needs inspection"',"All","added"),[first]);
+});
+
+test("recent modification order keeps missing dates last", () => {
+  const old = workspaceDocument("old.pdf",{modifiedAt:"2026-01-01T00:00:00Z"});
+  const unknown = workspaceDocument("unknown.pdf",{modifiedAt:""});
+  const recent = workspaceDocument("new.pdf",{modifiedAt:"2026-12-19T00:00:00Z"});
+  assert.deepEqual(visibleDocuments([unknown,old,recent],"","All","modified"),[recent,old,unknown]);
+});
+
+test("inspection and duplicate filters keep the review filter independent", () => {
+  const ready = workspaceDocument("a.pdf");
+  const copy = workspaceDocument("b.pdf");
+  const failed = workspaceDocument("error.pdf",{status:"Error",sha256:""});
+  const restricted = workspaceDocument("restricted.pdf",{sha256:"c".repeat(64),analysis:{...ready.analysis,sensitivity:"Restricted"}});
+  const items = [ready,copy,failed,restricted];
+  assert.deepEqual(visibleDocuments(items,"","All","added","Duplicates"),[ready,copy]);
+  assert.deepEqual(visibleDocuments(items,"","All","added","Inspection issues"),[failed]);
+  assert.deepEqual(visibleDocuments(items,"restricted","All","added","Restricted"),[restricted]);
+});
+
+test("review counts include only search and attention matches before the review filter is applied", () => {
+  const pending = workspaceDocument("invoice.pdf",{status:"Error",review:{status:"Pending",notes:"",reviewedAt:null}});
+  const needs = workspaceDocument("invoice-two.pdf",{status:"Error",review:{status:"Needs review",notes:"",reviewedAt:null}});
+  const other = workspaceDocument("other.pdf",{status:"Error",review:{status:"Approved",notes:"",reviewedAt:null}});
+  const queue = [pending,needs,other];
+  const matched = matchingDocuments(queue,"invoice","Inspection issues",new Map());
+  const counts = countReviewFilters(matched);
+  assert.equal(counts.get("All"),2);
+  assert.equal(counts.get("Awaiting review"),2);
+  assert.equal(counts.get("Pending"),1);
+  assert.equal(counts.get("Approved")??0,0);
+});
+
+test("previous review wraps backward and skips approved rows", () => {
+  const first = workspaceDocument("first.pdf");
+  const checked = invoiceFixture("checked.pdf");
+  const second = workspaceDocument("second.pdf");
+  assert.equal(previousReviewDocument([first,checked,second],first.id),second);
+  assert.equal(previousReviewDocument([first,checked,second],second.id),first);
+  assert.equal(previousReviewDocument([first,checked,second],null),second);
 });

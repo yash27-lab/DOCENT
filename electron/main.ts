@@ -4,7 +4,7 @@ import { PDFParse } from "pdf-parse";
 import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
 import { existingDocumentPath, existingPreviewPath, getExtension, isSupportedDocumentPath, sanitizeInspectablePaths, supportedDocumentExtensions } from "./document-paths";
 import { sanitizeWorkspaceState } from "./workspace-codec";
-import { writeExportSafely } from "./export-target";
+import { protectedExportPaths, writeExportSafely } from "./export-target";
 import { readApprovedSources, verifyApprovedSources } from "./source-verification";
 import { createWorkspaceStore } from "./workspace-store";
 import { runInspectionBatch, inspectionProgressSink } from "./inspection-batch";
@@ -480,7 +480,7 @@ ipcMain.handle("app:open-external", async (_event, url: string) => {
   return true;
 });
 
-ipcMain.handle("documents:pick", async (event) => {
+ipcMain.handle("documents:pick-paths", async (event) => {
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow) {
     return [];
@@ -501,10 +501,7 @@ ipcMain.handle("documents:pick", async (event) => {
     return [];
   }
 
-  if (result.filePaths.length > maxWorkspaceDocuments) {
-    throw new Error(`Select no more than ${maxWorkspaceDocuments} files at a time.`);
-  }
-  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments), event.sender));
+  return result.filePaths;
 });
 
 ipcMain.handle("documents:inspect", async (event, filePaths: unknown) =>
@@ -524,12 +521,14 @@ ipcMain.handle("documents:open-source", async (_event, filePath: unknown) => {
   return (await shell.openPath(file)) === "";
 });
 
-ipcMain.handle("documents:export-report", async (event, report: InspectionReport) => {
+ipcMain.handle("documents:export-report", async (event, report: InspectionReport, sourcePaths: unknown = []) => {
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow || !report || !Array.isArray(report.documents) || report.documents.length > maxWorkspaceDocuments ||
       !report.documents.every((item) => item && isSupportedDocumentPath(item.path))) {
     return { saved: false, error: "Invalid inspection report." };
   }
+  const protectedPaths = protectedExportPaths(getWorkspaceStatePath(), report.documents.map(item=>item.path), sourcePaths);
+  if (!protectedPaths) return {saved: false, error:"Invalid export source list."};
   const contents = `${JSON.stringify(report, null, 2)}\n`;
   if (Buffer.byteLength(contents, "utf8") > maxWorkspaceBytes) return { saved: false, error: "The report exceeds the local export limit." };
 
@@ -541,7 +540,7 @@ ipcMain.handle("documents:export-report", async (event, report: InspectionReport
   });
   if (result.canceled || !result.filePath) return { saved: false };
 
-  await writeExportSafely(result.filePath, contents, [getWorkspaceStatePath(), ...report.documents.map(item => item.path)]);
+  await writeExportSafely(result.filePath, contents, protectedPaths);
   return { saved: true, path: result.filePath };
 });
 

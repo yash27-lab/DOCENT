@@ -1,8 +1,8 @@
 import path from "node:path";
 import { realpath, stat } from "node:fs/promises";
-import { canOpenSourceExtension } from "../shared/document-types";
+import { canOpenSourceExtension, supportedDocumentExtensions } from "../shared/document-types";
+export { supportedDocumentExtensions } from "../shared/document-types";
 
-export const supportedDocumentExtensions = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "CSV", "PNG", "JPG", "JPEG", "TIF", "TIFF"]);
 
 export function getExtension(filePath: string) {
   return path.extname(filePath).replace(".", "").toUpperCase() || "FILE";

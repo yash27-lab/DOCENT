@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { TextPreviewPane } from "./TextPreviewPane";
 import { hasReadableText } from "../../shared/text";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewStatuses } from "../../shared/review-options";
@@ -128,8 +129,6 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
     );
   }
 
-  const ocrPreview = document.ocr.textPreview.trim();
-  const preview = document.previewText.trim();
   return (
     <article className="panel detail-panel" aria-labelledby="detail-title">
       <header className="detail-header">
@@ -200,7 +199,7 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
             <Facts values={[
               ["Document type", document.analysis.documentClass],
               ["Sensitivity", document.analysis.sensitivity],
-              ["Confidence", document.analysis.confidence > 0 ? `${document.analysis.confidence}%` : null]
+              ["Classification match score", document.analysis.confidence > 0 ? `${document.analysis.confidence}%` : null]
             ]} />
           </section>
           <IdentifierFindings document={document} />
@@ -209,19 +208,7 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
       )}
 
       {pane === "Extracted text" && (
-        <div className="detail-body">
-          <section className="review-section">
-            <h4>Text preview</h4>
-            <p>A preview can omit pages or misread a scan. Check the original file before relying on it.</p>
-            {preview ? <pre className="text-preview">{preview}</pre> : <p>No text preview for this file.</p>}
-          </section>
-          {ocrPreview && ocrPreview !== preview && (
-            <section className="review-section">
-              <h4>OCR preview</h4>
-              <pre className="text-preview">{ocrPreview}</pre>
-            </section>
-          )}
-        </div>
+        <div className="detail-body"><TextPreviewPane document={document} /></div>
       )}
 
       {pane === "File details" && (

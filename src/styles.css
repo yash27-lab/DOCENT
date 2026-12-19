@@ -314,3 +314,11 @@ dd { margin: 4px 0 0; font-weight: 600; }
   .queue-heading, .queue-filters, .clear-prompt { flex: none; }
   .queue-list { min-height: 0; flex: 1 1 auto; }
 }
+.inspection-alert { color: var(--text); background: var(--accent-soft); }
+.queue-filters .search-shell { grid-column: 1 / -1; }
+.reset-filters { margin: 0 0 8px; font-size: 0.78rem; padding: 5px 8px; }
+
+.preview-search { margin-top: 10px; display: grid; gap: 5px; }
+.preview-search .search-shell { max-width: 380px; }
+.text-preview mark { background: #f9e6a7; color: inherit; }
+.preview-coverage { margin: 0 0 5px; font-size: 0.81rem; color: var(--muted); }

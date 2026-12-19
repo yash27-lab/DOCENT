@@ -2,20 +2,23 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
-  ReviewStatus
+  ReviewStatus,
+  ExportScope
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
-import { extractDroppedPaths, describeReinspection } from "./workspace/intake";
+import { extractDroppedPaths, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
-import { nextReviewDocument, visibleDocuments, type ReviewFilter } from "./workspace/query";
+import { countReviewFilters, matchingDocuments, nextReviewDocument, previousReviewDocument, reviewDocuments } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
-import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv } from "./workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, reportContext } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
+import { isSearchShortcut } from "./workspace/navigation";
+import { closeMenu, useDismissableMenu } from "./workspace/useDismissableMenu";
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -40,14 +43,17 @@ export default function App() {
   const [fieldDraftOpen, setFieldDraftOpen] = useState(false);
   const {
     queue, setQueue, filterValue, setFilterValue,
-    selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder,
+    selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder, attentionFilter, setAttentionFilter,
     ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry,
     dirty, saveFailed, saveLabel, saveNow
   } = useWorkspace(window.docent, fieldDraftOpen);
   const [confirmClear, setConfirmClear] = useState(false);
-  const { busy: isRunning, progress: inspectionProgress, pick, inspect } = useInspection(window.docent);
+  const { busy: isRunning, progress: inspectionProgress, stopping, stop, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportScope, setExportScope] = useState<ExportScope>("queue");
   const exporting = useRef(false);
+  const exportMenu = useDismissableMenu();
+  const helpMenu = useDismissableMenu();
   const [statusMessage, setStatusMessage] = useState("");
   const [isDropTargetActive, setIsDropTargetActive] = useState(false);
   const dragDepthRef = useRef(0);
@@ -55,24 +61,31 @@ export default function App() {
 
   const duplicateFingerprintCounts = useMemo(() => countFingerprints(queue), [queue]);
   const summary = useMemo(() => summarizeQueue(queue, duplicateFingerprintCounts), [queue, duplicateFingerprintCounts]);
-  const approvedExportCount = useMemo(() => approvedFieldDocuments(queue).length, [queue]);
-  const filteredQueue = useMemo(
-    () => visibleDocuments(queue, filterValue, reviewFilter, sortOrder),
-    [queue, filterValue, reviewFilter, sortOrder]
+  const matchedQueue = useMemo(
+    () => matchingDocuments(queue, filterValue, attentionFilter, duplicateFingerprintCounts),
+    [queue, filterValue, attentionFilter, duplicateFingerprintCounts]
   );
-  const reviewFilterCounts = useMemo(() => {
-    const counts = new Map<ReviewFilter, number>([["All", queue.length], ["Awaiting review", summary.pendingReview + summary.needsReview]]);
-
-    for (const item of queue) {
-      counts.set(item.review.status, (counts.get(item.review.status) ?? 0) + 1);
-    }
-
-    return counts;
-  }, [queue, summary.pendingReview, summary.needsReview]);
+  const filteredQueue = useMemo(() => reviewDocuments(matchedQueue, reviewFilter, sortOrder), [matchedQueue, reviewFilter, sortOrder]);
+  const reviewFilterCounts = useMemo(() => countReviewFilters(matchedQueue), [matchedQueue]);
+  const exportQueue = documentsForExport(queue, filteredQueue, exportScope);
+  const approvedExportCount = useMemo(() => approvedFieldDocuments(exportQueue).length, [exportQueue]);
 
   useEffect(() => {
     queueRef.current = queue;
   }, [queue]);
+
+  useEffect(() => {
+    const handleSearchShortcut = (event: KeyboardEvent) => {
+      if (!workspaceReady || fieldDraftOpen || !isSearchShortcut(event)) return;
+      const input = document.getElementById("queue-search") as HTMLInputElement | null;
+      if (!input || input.disabled) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    window.addEventListener("keydown", handleSearchShortcut);
+    return () => window.removeEventListener("keydown", handleSearchShortcut);
+  }, [workspaceReady, fieldDraftOpen]);
 
   function stageFiles(inspected: PickedDocument[]) {
     const result = mergeInspectedDocuments(queueRef.current, inspected);
@@ -81,12 +94,25 @@ export default function App() {
       setSelectedDocumentId(result.selectedId);
       setFilterValue("");
       setReviewFilter("All");
+      setAttentionFilter("All files");
     }
     const changes = [];
     if (result.added > 0) changes.push(`Added ${result.added} ${result.added === 1 ? "file" : "files"}.`);
     if (result.updated > 0) changes.push(`Refreshed ${result.updated} ${result.updated === 1 ? "file" : "files"}.`);
     if (result.skipped > 0) changes.push(`Queue limit: ${maxWorkspaceDocuments} files. ${result.skipped} not added.`);
-    setStatusMessage(changes.join(" "));
+    return changes.join(" ");
+  }
+
+  function finishIntake(result: InspectionBatchResult<PickedDocument>, plan?: IntakePlan) {
+    const messages = [
+      result.documents.length ? stageFiles(result.documents) : "",
+      !result.documents.length && result.requested > 0 && !result.error && !result.stopped ? "No supported documents returned." : "",
+      result.error ? `Inspection stopped: ${result.error}` : "",
+      result.stopped ? `Stopped. ${Math.max(0,result.requested - result.documents.length)} files not returned.` : "",
+      plan?.unsupported ? `${plan.unsupported} unsupported files skipped.` : "",
+      plan?.overCapacity ? `${plan.overCapacity} files skipped because the queue is full.` : ""
+    ];
+    setStatusMessage(messages.filter(Boolean).join(" "));
   }
 
   async function handlePickDocuments() {
@@ -94,13 +120,12 @@ export default function App() {
     setStatusMessage("");
 
     try {
-      const picked = await pick();
-
-      if (!picked?.length) {
-        return;
-      }
-
-      stageFiles(picked);
+      let plan: IntakePlan | undefined;
+      const picked = await pick((paths) => {
+        plan = planIntakePaths(paths, queueRef.current.map(item => item.path));
+        return plan.paths;
+      });
+      if (picked) finishIntake(picked, plan);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the selected documents."));
     }
@@ -116,8 +141,10 @@ export default function App() {
     try {
       const inspected = await inspect(paths);
       if (!inspected) return;
-      setQueue((current) => applyReinspection(current, inspected));
-      setStatusMessage(describeReinspection(paths.length, inspected));
+      if (inspected.documents.length) setQueue((current) => applyReinspection(current, inspected.documents));
+      setStatusMessage([describeReinspection(inspected.requested, inspected.documents),
+        inspected.error ? `Inspection stopped: ${inspected.error}` : "",
+        inspected.stopped ? "Stopped after the current group." : ""].filter(Boolean).join(" "));
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to re-run local inspection."));
     }
@@ -126,19 +153,22 @@ export default function App() {
   async function handleExport(kind: "report" | "queue" | "approved-fields") {
     if (!canExport || exporting.current || (kind === "approved-fields" && !approvedExportCount)) return;
     exporting.current = true;
+    closeMenu(exportMenu.current, true);
     setIsExporting(true);
     setStatusMessage("");
 
     try {
       const result = kind === "report"
-        ? await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue))
+        ? await window.docent.exportReport(buildInspectionReport(exportQueue, duplicateFingerprintCounts, exportScope === "shown" ? filterValue : "",
+          reportContext(exportScope, queue.length, { search: filterValue, reviewFilter, attentionFilter, sortOrder })), queue.map(document => document.path))
         : await window.docent.exportCsv(kind === "approved-fields"
-          ? buildApprovedFieldsCsv(queue)
-          : buildQueueCsv(queue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
-          kind === "approved-fields" ? approvedFieldDocuments(queue).map(({path, sha256}) => ({path, sha256})) : []);
+          ? buildApprovedFieldsCsv(exportQueue)
+          : buildQueueCsv(exportQueue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
+          kind === "approved-fields" ? approvedFieldDocuments(exportQueue).map(({path, sha256}) => ({path, sha256})) : []);
       if (result.sourceProblems?.length) {
         setQueue(current => markUnverifiedSources(current, result.sourceProblems!));
         setReviewFilter("Needs review");
+        setAttentionFilter("All files");
         setFilterValue("");
         setSelectedDocumentId(result.sourceProblems[0].path);
       }
@@ -196,6 +226,7 @@ export default function App() {
     setQueue([]);
     setFilterValue("");
     setReviewFilter("All");
+    setAttentionFilter("All files");
     setSortOrder("added");
     setSelectedDocumentId(null);
     setConfirmClear(false);
@@ -273,19 +304,11 @@ export default function App() {
         return;
       }
 
-      if (droppedPaths.length > maxWorkspaceDocuments) {
-        setStatusMessage(`Drop no more than ${maxWorkspaceDocuments} files at a time.`);
-        return;
-      }
-      const inspected = await inspect(droppedPaths);
+      const plan = planIntakePaths(droppedPaths, queueRef.current.map(item => item.path));
+      const inspected = await inspect(plan.paths);
       if (!inspected) return;
 
-      if (inspected.length === 0) {
-        setStatusMessage("No supported documents were found in the dropped selection.");
-        return;
-      }
-
-      stageFiles(inspected);
+      finishIntake(inspected, plan);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the dropped documents."));
     }
@@ -293,20 +316,26 @@ export default function App() {
 
   const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
   const nextReview = nextReviewDocument(filteredQueue, selectedDocument?.id ?? null);
+  const previousReview = previousReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
   const canOperate = workspaceReady && !isRunning && !isExporting;
   const canInspect = canOperate && !fieldDraftOpen;
-  const canExport = canInspect && queue.length > 0;
+  const canExport = canInspect && exportQueue.length > 0;
   const inspectionProgressLabel = formatInspectionProgress(inspectionProgress);
   function focusReview() {
     const heading = document.getElementById("detail-title");
-    if (window.matchMedia("(max-width: 720px)").matches) heading?.scrollIntoView({ block: "start" });
-    heading?.focus({ preventScroll: true });
+    if (!heading) return;
+    const bounds = heading.getBoundingClientRect();
+    if (window.matchMedia("(max-width: 720px)").matches || bounds.top < 12 || bounds.bottom > window.innerHeight - 12) {
+      heading.scrollIntoView({ block: "start" });
+    }
+    heading.focus({ preventScroll: true });
   }
 
   const resetFilters = () => {
     setFilterValue("");
     setReviewFilter("All");
+    setAttentionFilter("All files");
   };
 
   return (
@@ -319,7 +348,7 @@ export default function App() {
         <div className="header-actions">
           {saveLabel && <span className="save-label" role="status" data-unsaved={dirty || fieldDraftOpen}>{fieldDraftOpen ? "Unfinished field edit" : saveLabel}</span>}
           {dirty && !saveFailed && !fieldDraftOpen && <button className="utility-button" type="button" onClick={saveNow}>Save now</button>}
-          <details className="menu help-menu">
+          <details className="menu help-menu" ref={helpMenu}>
           <summary>About</summary>
           <div className="menu-card">
             <p>DOCENT reads PDFs, PNGs, and JPEGs on this device. Other supported files show file details only.</p>
@@ -339,14 +368,23 @@ export default function App() {
           <div className="workspace-actions">
             <button className="primary-button" type="button" disabled={!canInspect} onClick={handlePickDocuments}>Add files</button>
             <button className="utility-button" type="button" disabled={!canInspect || queue.length === 0} onClick={() => handleReinspect(queue.map((file) => file.path))}>Inspect all again</button>
-            <details className="menu export-menu">
+            <details className="menu export-menu" ref={exportMenu}>
               <summary>Export</summary>
               <div className="menu-card">
-                <p>Queue reports include all files. The approved-fields CSV includes only approved records.</p>
+                <label className="sort-shell">
+                  <span className="search-label">Include files</span>
+                  <select className="sort-select export-scope" value={exportScope} disabled={isExporting || fieldDraftOpen}
+                    onChange={event => setExportScope(event.target.value as ExportScope)}>
+                    <option value="queue">Whole queue ({queue.length})</option>
+                    <option value="shown">Shown files ({filteredQueue.length})</option>
+                  </select>
+                </label>
+                <p>The approved-fields CSV includes only approved records in this selection.</p>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("queue")}>Queue summary (.csv)</button>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("report")}>Inspection report (.json)</button>
                 <button className="utility-button" type="button" disabled={!canExport || !approvedExportCount}
                   onClick={() => handleExport("approved-fields")}>Approved fields (.csv) · {approvedExportCount}</button>
+                {!approvedExportCount && <small>Approve a file with extracted fields to enable the approved-fields export.</small>}
                 <small>Queue reports include file paths. JSON and approved-field exports can contain sensitive values.</small>
               </div>
             </details>
@@ -358,7 +396,7 @@ export default function App() {
           <div><dt>Awaiting review</dt><dd>{summary.pendingReview + summary.needsReview}</dd></div>
           <div><dt>Approved</dt><dd>{summary.approved}</dd></div>
           <div><dt>Restricted</dt><dd>{summary.restricted}</dd></div>
-          <div><dt>Inspection errors</dt><dd>{summary.issues}</dd></div>
+          <div><dt>Inspection issues</dt><dd>{summary.inspectionIssues}</dd></div>
         </dl>
 
         {workspaceIssue && (
@@ -371,7 +409,10 @@ export default function App() {
           {workspaceLoading && <p>Opening saved queue…</p>}
           {fieldDraftOpen && <p>Save or cancel the field edit before moving to another document.</p>}
           {isRunning && (
-            <p>{inspectionProgress ? <><strong>{inspectionProgressLabel}</strong> · {inspectionProgress.fileName} · {inspectionProgress.detail}</> : "Preparing files…"}</p>
+            <div className="workspace-alert inspection-alert">
+              <span>{inspectionProgress ? <><strong>{inspectionProgressLabel}</strong> · {inspectionProgress.fileName} · {inspectionProgress.detail}</> : "Preparing files…"}</span>
+              <button className="utility-button" type="button" disabled={stopping} onClick={stop}>{stopping ? "Stopping…" : "Stop after group"}</button>
+            </div>
           )}
           {isExporting && <p>Preparing and saving export…</p>}
           {!isRunning && statusMessage && <p>{statusMessage}</p>}
@@ -386,6 +427,13 @@ export default function App() {
                 <p>{isDropTargetActive ? "Drop to inspect" : `${filteredQueue.length} of ${queue.length} shown`}</p>
               </div>
               <div className="queue-actions">
+                <button className="utility-button" type="button" disabled={!previousReview || fieldDraftOpen}
+                  title="Previous file awaiting review" onClick={() => {
+                    if (previousReview) {
+                      setSelectedDocumentId(previousReview.id);
+                      window.requestAnimationFrame(focusReview);
+                    }
+                  }}>Previous review</button>
                 <button className="utility-button" type="button" disabled={!nextReview || fieldDraftOpen}
                   onClick={() => {
                     if (nextReview) {
@@ -406,8 +454,8 @@ export default function App() {
                 <button className="utility-button utility-button-danger" type="button" disabled={!canInspect} onClick={handleClearQueue}>Remove all</button>
               </div>
             )}
-            <QueueFilters disabled={fieldDraftOpen || !workspaceReady} search={filterValue} reviewFilter={reviewFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
-              onSearch={setFilterValue} onReviewFilter={setReviewFilter} onSort={setSortOrder} />
+            <QueueFilters disabled={fieldDraftOpen || !workspaceReady} search={filterValue} reviewFilter={reviewFilter} attention={attentionFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
+              onSearch={setFilterValue} onReviewFilter={setReviewFilter} onAttention={setAttentionFilter} onSort={setSortOrder} onReset={resetFilters} />
             <QueueList locked={fieldDraftOpen} documents={filteredQueue} queueSize={queue.length} selectedId={selectedDocument?.id ?? null}
               fingerprints={duplicateFingerprintCounts} onSelect={setSelectedDocumentId} onAdd={handlePickDocuments}
               canAdd={canInspect} onReset={resetFilters} />

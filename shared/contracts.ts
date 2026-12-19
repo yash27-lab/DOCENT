@@ -80,7 +80,15 @@ export type ReviewedFieldValue = {
   correctedAt: string | null;
 };
 
+export type ReportContext = {
+  scope: ExportScope;
+  totalQueueDocuments: number;
+  duplicateCountsScope: "queue";
+  appliedView: (Pick<WorkspaceView, "reviewFilter" | "attentionFilter" | "sortOrder"> & { search: string | null }) | null;
+};
+
 export type InspectionReport = {
+  context?: ReportContext;
   generatedAt: string;
   summary: {
     documentsSelected: number;
@@ -90,6 +98,7 @@ export type InspectionReport = {
     classified: number;
     metadataOnly: number;
     issues: number;
+    inspectionIssues?: number;
     restricted: number;
     duplicates: number;
     totalPages: number;
@@ -120,6 +129,8 @@ export interface DocentMetadata {
   platform: string;
 }
 
+export type ExportScope = "queue" | "shown";
+
 export type CsvExportKind = "queue" | "approved-fields";
 
 export type ApprovedSource = { path: string; sha256: string };
@@ -135,13 +146,13 @@ export interface ExportReportResult {
 export interface DocentBridge {
   getMetadata: () => Promise<DocentMetadata>;
   openExternal: (url: string) => Promise<boolean>;
-  pickDocuments: () => Promise<DocumentInspection[]>;
+  pickDocumentPaths: () => Promise<string[]>;
   getPathForFile: (file: File) => string;
   inspectDocuments: (paths: string[]) => Promise<DocumentInspection[]>;
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;
   revealDocument: (path: string) => Promise<boolean>;
   openSource: (path: string) => Promise<boolean>;
-  exportReport: (report: InspectionReport) => Promise<ExportReportResult>;
+  exportReport: (report: InspectionReport, sourcePaths?: string[]) => Promise<ExportReportResult>;
   exportCsv: (csv: string, kind?: CsvExportKind, sourcePaths?: string[], approvedSources?: ApprovedSource[]) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;
   saveWorkspace: (state: WorkspaceState) => Promise<boolean>;
