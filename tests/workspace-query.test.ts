@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextReviewDocument, visibleDocuments } from "../src/workspace/query";
+import { nextReviewDocument, parseSearchTerms, visibleDocuments } from "../src/workspace/query";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
 
@@ -41,4 +41,12 @@ test("awaiting-review navigation follows displayed order, wraps once, and skips 
   assert.equal(nextReviewDocument(visible, second.id), first);
   assert.equal(nextReviewDocument([approved, first], first.id), null);
   assert.equal(nextReviewDocument(visible, null), first);
+});
+
+test("quoted search terms match phrases including line breaks without losing other words", () => {
+  const first = workspaceDocument("invoice.pdf",{previewText:"Payment\nterms: Net 30"});
+  const other = workspaceDocument("invoice-two.pdf",{previewText:"Payment conditions and other terms"});
+  assert.deepEqual(parseSearchTerms('invoice "payment terms"'),["invoice","payment terms"]);
+  assert.deepEqual(visibleDocuments([first,other],'invoice "PAYMENT TERMS"',"All","added"),[first]);
+  assert.deepEqual(parseSearchTerms('invoice "payment terms'),["invoice","payment terms"]);
 });

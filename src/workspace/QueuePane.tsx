@@ -21,7 +21,7 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
       <div className="panel-toolbar">
         <label className="search-shell">
           <span className="search-label">Search documents</span>
-          <input className="search-input" disabled={disabled} type="search" maxLength={240} placeholder="Name, text, values, or notes"
+          <input className="search-input" disabled={disabled} type="search" maxLength={240} placeholder='Name, text, or "exact phrase"'
             value={search} onChange={(event) => onSearch(event.target.value)} />
         </label>
         <label className="sort-shell">

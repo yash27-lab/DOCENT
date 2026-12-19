@@ -7,7 +7,14 @@ export { reviewFilterOptions, type QueueSortOrder, type ReviewFilter } from "../
 const fileNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 function normalizeSearch(value: string) {
-  return value.normalize("NFKC").toLowerCase();
+  return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+}
+
+export function parseSearchTerms(search: string): string[] {
+  const normalized = normalizeSearch(search).replace(/[“”]/g, '"');
+  return [...normalized.matchAll(/"([^"]*)"?|[^\s"]+/g)]
+    .map(match => (match[1] ?? match[0]).trim())
+    .filter(Boolean);
 }
 
 function buildSearchText(item: WorkspaceDocument) {
@@ -52,7 +59,7 @@ export function visibleDocuments(
   reviewFilter: ReviewFilter,
   sort: QueueSortOrder
 ) {
-  const terms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean);
+  const terms = parseSearchTerms(search);
   const items = queue.filter((document) => {
     if (reviewFilter === "Awaiting review") {
       if (!isAwaitingReview(document.review.status)) return false;
