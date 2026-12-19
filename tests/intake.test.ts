@@ -74,3 +74,10 @@ test("intake planning never reads documents that cannot fit in the queue", () =>
   const full = planIntakePaths(["/fixtures/new.pdf",old],[old],1);
   assert.deepEqual(full.paths,[old]);
 });
+
+test("one invalid dropped item cannot discard valid local files", () => {
+  assert.deepEqual(extractDroppedPaths(["/fixtures/a.pdf","invalid","/fixtures/b.pdf"], value => {
+    if (value==="invalid") throw new Error("No native file");
+    return value;
+  }),["/fixtures/a.pdf","/fixtures/b.pdf"]);
+});

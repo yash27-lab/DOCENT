@@ -38,7 +38,16 @@ export async function inspectInBatches<T>(
 
 export function extractDroppedPaths<T>(files: ArrayLike<T>, getPath: (file: T) => string): string[] {
   // Electron resolves native File objects in preload. Web-created files have no path.
-  return [...new Set(Array.from(files, getPath).filter(Boolean))];
+  const paths = new Set<string>();
+  for (const file of Array.from(files)) {
+    try {
+      const path = getPath(file);
+      if (typeof path === "string" && path) paths.add(path);
+    } catch {
+      // A web-created or invalid file must not discard other native files.
+    }
+  }
+  return [...paths];
 }
 
 export function offsetProgress(progress: InspectionProgress, offset: number, total: number): InspectionProgress {
