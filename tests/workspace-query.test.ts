@@ -50,3 +50,10 @@ test("quoted search terms match phrases including line breaks without losing oth
   assert.deepEqual(visibleDocuments([first,other],'invoice "PAYMENT TERMS"',"All","added"),[first]);
   assert.deepEqual(parseSearchTerms('invoice "payment terms'),["invoice","payment terms"]);
 });
+
+test("fingerprints and source-review reasons are searchable without matching other files", () => {
+  const first = workspaceDocument("one.pdf",{sha256:"c3".repeat(32),review:{status:"Needs review",notes:"",reviewedAt:null,requiresReinspection:true,recheckReason:"Source check failed"}});
+  const second = workspaceDocument("two.pdf",{sha256:"b4".repeat(32)});
+  assert.deepEqual(visibleDocuments([first,second],"C3C3C3","All","added"),[first]);
+  assert.deepEqual(visibleDocuments([first,second],'"source needs inspection"',"All","added"),[first]);
+});

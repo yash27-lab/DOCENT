@@ -23,6 +23,7 @@ function buildSearchText(item: WorkspaceDocument) {
     item.name,
     item.extension,
     item.path,
+    item.sha256,
     item.parser,
     item.note,
     item.ocr.status,
@@ -46,6 +47,8 @@ function buildSearchText(item: WorkspaceDocument) {
     item.pii.riskLevel,
     item.pii.findings.map((finding) => finding.category).join(" "),
     item.review.status,
+    item.review.recheckReason ?? "",
+    item.review.requiresReinspection ? "source needs inspection" : "",
     item.review.notes,
     corrections.length ? "edited fields" : "",
     corrections.map((correction) => correction.value).join(" ")
