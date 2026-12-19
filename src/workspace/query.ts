@@ -118,12 +118,21 @@ export function visibleDocuments(
   return reviewDocuments(matchingDocuments(queue, search, attention, fingerprints), reviewFilter, sort);
 }
 
-export function nextReviewDocument(documents: readonly WorkspaceDocument[], selectedId: string | null): WorkspaceDocument | null {
+function adjacentReviewDocument(documents: readonly WorkspaceDocument[], selectedId: string | null, direction: 1 | -1): WorkspaceDocument | null {
   if (!documents.length) return null;
-  const index = documents.findIndex((document) => document.id === selectedId);
+  const index = documents.findIndex(document => document.id === selectedId);
+  const origin = index < 0 ? (direction === 1 ? -1 : 0) : index;
   for (let distance = 1; distance <= documents.length; distance++) {
-    const candidate = documents[(index + distance) % documents.length];
+    const candidate = documents[(origin + direction * distance + 2 * documents.length) % documents.length];
     if (candidate.id !== selectedId && isAwaitingReview(candidate.review.status)) return candidate;
   }
   return null;
+}
+
+export function nextReviewDocument(documents: readonly WorkspaceDocument[], selectedId: string | null) {
+  return adjacentReviewDocument(documents, selectedId, 1);
+}
+
+export function previousReviewDocument(documents: readonly WorkspaceDocument[], selectedId: string | null) {
+  return adjacentReviewDocument(documents, selectedId, -1);
 }

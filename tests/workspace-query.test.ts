@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countReviewFilters, matchingDocuments, nextReviewDocument, parseSearchTerms, visibleDocuments } from "../src/workspace/query";
+import { countReviewFilters, matchingDocuments, nextReviewDocument, parseSearchTerms, previousReviewDocument, visibleDocuments } from "../src/workspace/query";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
 
@@ -87,4 +87,13 @@ test("review counts include only search and attention matches before the review 
   assert.equal(counts.get("Awaiting review"),2);
   assert.equal(counts.get("Pending"),1);
   assert.equal(counts.get("Approved")??0,0);
+});
+
+test("previous review wraps backward and skips approved rows", () => {
+  const first = workspaceDocument("first.pdf");
+  const checked = invoiceFixture("checked.pdf");
+  const second = workspaceDocument("second.pdf");
+  assert.equal(previousReviewDocument([first,checked,second],first.id),second);
+  assert.equal(previousReviewDocument([first,checked,second],second.id),first);
+  assert.equal(previousReviewDocument([first,checked,second],null),second);
 });

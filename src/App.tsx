@@ -9,7 +9,7 @@ import { setFieldCorrection } from "../shared/field-review";
 import { extractDroppedPaths, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
-import { countReviewFilters, matchingDocuments, nextReviewDocument, reviewDocuments } from "./workspace/query";
+import { countReviewFilters, matchingDocuments, nextReviewDocument, previousReviewDocument, reviewDocuments } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
 import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv } from "./workspace/reports";
@@ -308,6 +308,7 @@ export default function App() {
 
   const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
   const nextReview = nextReviewDocument(filteredQueue, selectedDocument?.id ?? null);
+  const previousReview = previousReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
   const canOperate = workspaceReady && !isRunning && !isExporting;
   const canInspect = canOperate && !fieldDraftOpen;
@@ -409,6 +410,13 @@ export default function App() {
                 <p>{isDropTargetActive ? "Drop to inspect" : `${filteredQueue.length} of ${queue.length} shown`}</p>
               </div>
               <div className="queue-actions">
+                <button className="utility-button" type="button" disabled={!previousReview || fieldDraftOpen}
+                  title="Previous file awaiting review" onClick={() => {
+                    if (previousReview) {
+                      setSelectedDocumentId(previousReview.id);
+                      window.requestAnimationFrame(focusReview);
+                    }
+                  }}>Previous review</button>
                 <button className="utility-button" type="button" disabled={!nextReview || fieldDraftOpen}
                   onClick={() => {
                     if (nextReview) {
