@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeReinspection, extractDroppedPaths, inspectInBatches, inspectPickedPaths, offsetProgress } from "../src/workspace/intake";
+import { describeReinspection, extractDroppedPaths, inspectInBatches, inspectPickedPaths, offsetProgress, planIntakePaths } from "../src/workspace/intake";
 
 test("inspects a large queue in order without crossing the IPC batch limit", async () => {
   const files = Array.from({ length: 53 }, (_, index) => `/fixtures/example-${index}.pdf`);
@@ -65,4 +65,12 @@ test("stopping after a group preserves its results and does not start another gr
   assert.deepEqual(result.documents,["a","b"]);
   assert.equal(result.stopped,true);
   assert.equal(result.requested,6);
+});
+
+test("intake planning never reads documents that cannot fit in the queue", () => {
+  const old = "/fixtures/old.pdf";
+  const plan = planIntakePaths(["/fixtures/unsupported.exe","/fixtures/new.PNG",old,"/fixtures/extra.pdf","/fixtures/new.PNG"],[old],2);
+  assert.deepEqual(plan,{paths:["/fixtures/new.PNG",old],unsupported:1,overCapacity:1});
+  const full = planIntakePaths(["/fixtures/new.pdf",old],[old],1);
+  assert.deepEqual(full.paths,[old]);
 });

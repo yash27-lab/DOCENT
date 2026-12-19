@@ -1,5 +1,6 @@
 import type { DocumentInspection, InspectionProgress } from "../../shared/contracts";
-import { inspectionBatchSize } from "../../shared/limits";
+import { inspectionBatchSize, maxWorkspaceDocuments } from "../../shared/limits";
+import { hasSupportedDocumentSuffix } from "../../shared/document-types";
 
 export interface InspectionBatchResult<T> {
   documents: T[];
@@ -57,7 +58,23 @@ export async function inspectPickedPaths<T>(
   pick: () => Promise<string[]>,
   inspect: (paths: string[]) => Promise<T[]>,
   startBatch?: (offset: number, total: number) => void,
-  options: BatchOptions = {}
+  options: BatchOptions = {},
+  prepare: (paths: string[]) => string[] = paths => paths
 ): Promise<InspectionBatchResult<T>> {
-  return inspectInBatches(await pick(), inspect, startBatch, options);
+  return inspectInBatches(prepare(await pick()), inspect, startBatch, options);
+}
+
+export type IntakePlan = { paths: string[]; unsupported: number; overCapacity: number };
+
+export function planIntakePaths(paths: readonly string[], existingPaths: readonly string[], limit = maxWorkspaceDocuments): IntakePlan {
+  const plan: IntakePlan = {paths: [], unsupported: 0, overCapacity: 0};
+  const existing = new Set(existingPaths);
+  let remaining = Math.max(0, limit - existing.size);
+  for (const file of new Set(paths)) {
+    if (!hasSupportedDocumentSuffix(file)) { plan.unsupported++; continue; }
+    if (existing.has(file)) { plan.paths.push(file); continue; }
+    if (remaining > 0) { plan.paths.push(file); remaining--; }
+    else plan.overCapacity++;
+  }
+  return plan;
 }

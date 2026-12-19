@@ -6,7 +6,7 @@ import type {
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
-import { extractDroppedPaths, describeReinspection, type InspectionBatchResult } from "./workspace/intake";
+import { extractDroppedPaths, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
 import { nextReviewDocument, visibleDocuments, type ReviewFilter } from "./workspace/query";
@@ -89,12 +89,14 @@ export default function App() {
     return changes.join(" ");
   }
 
-  function finishIntake(result: InspectionBatchResult<PickedDocument>) {
+  function finishIntake(result: InspectionBatchResult<PickedDocument>, plan?: IntakePlan) {
     const messages = [
       result.documents.length ? stageFiles(result.documents) : "",
-      !result.documents.length && result.requested > 0 && !result.error ? "No supported documents returned." : "",
+      !result.documents.length && result.requested > 0 && !result.error && !result.stopped ? "No supported documents returned." : "",
       result.error ? `Inspection stopped: ${result.error}` : "",
-      result.stopped ? `Stopped. ${result.requested - result.documents.length} files not returned.` : ""
+      result.stopped ? `Stopped. ${Math.max(0,result.requested - result.documents.length)} files not returned.` : "",
+      plan?.unsupported ? `${plan.unsupported} unsupported files skipped.` : "",
+      plan?.overCapacity ? `${plan.overCapacity} files skipped because the queue is full.` : ""
     ];
     setStatusMessage(messages.filter(Boolean).join(" "));
   }
@@ -104,9 +106,12 @@ export default function App() {
     setStatusMessage("");
 
     try {
-      const picked = await pick();
-
-      if (picked) finishIntake(picked);
+      let plan: IntakePlan | undefined;
+      const picked = await pick((paths) => {
+        plan = planIntakePaths(paths, queueRef.current.map(item => item.path));
+        return plan.paths;
+      });
+      if (picked) finishIntake(picked, plan);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the selected documents."));
     }
@@ -281,14 +286,11 @@ export default function App() {
         return;
       }
 
-      if (droppedPaths.length > maxWorkspaceDocuments) {
-        setStatusMessage(`Drop no more than ${maxWorkspaceDocuments} files at a time.`);
-        return;
-      }
-      const inspected = await inspect(droppedPaths);
+      const plan = planIntakePaths(droppedPaths, queueRef.current.map(item => item.path));
+      const inspected = await inspect(plan.paths);
       if (!inspected) return;
 
-      finishIntake(inspected);
+      finishIntake(inspected, plan);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the dropped documents."));
     }

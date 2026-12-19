@@ -43,7 +43,7 @@ export function useInspection(bridge?: InspectionBridge) {
     stopping,
     stop: () => { if (inFlight.current) { stopRequested.current = true; setStopping(true); } },
     progress,
-    pick: () => run((api) => inspectPickedPaths(api.pickDocumentPaths, api.inspectDocuments, startBatch, options)),
+    pick: (prepare?: (paths: string[]) => string[]) => run((api) => inspectPickedPaths(api.pickDocumentPaths, api.inspectDocuments, startBatch, options, prepare)),
     inspect: (paths: readonly string[]) => run((api) =>
       inspectInBatches(paths, api.inspectDocuments, startBatch, options)
     )

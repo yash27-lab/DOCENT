@@ -501,10 +501,7 @@ ipcMain.handle("documents:pick-paths", async (event) => {
     return [];
   }
 
-  if (result.filePaths.length > maxWorkspaceDocuments) {
-    throw new Error(`Select no more than ${maxWorkspaceDocuments} files at a time.`);
-  }
-  return sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments);
+  return result.filePaths;
 });
 
 ipcMain.handle("documents:inspect", async (event, filePaths: unknown) =>
