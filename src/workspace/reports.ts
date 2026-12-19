@@ -1,4 +1,4 @@
-import type { InspectionReport, WorkspaceDocument } from "../../shared/contracts";
+import type { ExportScope, InspectionReport, WorkspaceDocument } from "../../shared/contracts";
 import { countFingerprint, summarizeQueue } from "./summary";
 import { activeCorrections, hasFingerprint, projectFieldValues } from "../../shared/field-review";
 
@@ -88,4 +88,8 @@ export function buildApprovedFieldsCsv(queue: readonly WorkspaceDocument[]) {
     ])
   );
   return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;
+}
+
+export function documentsForExport(queue: readonly WorkspaceDocument[], shown: readonly WorkspaceDocument[], scope: ExportScope) {
+  return scope === "shown" ? shown : queue;
 }

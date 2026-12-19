@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
-  ReviewStatus
+  ReviewStatus,
+  ExportScope
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
@@ -12,7 +13,7 @@ import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } fro
 import { countReviewFilters, matchingDocuments, nextReviewDocument, previousReviewDocument, reviewDocuments } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
-import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv } from "./workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
@@ -48,6 +49,7 @@ export default function App() {
   const [confirmClear, setConfirmClear] = useState(false);
   const { busy: isRunning, progress: inspectionProgress, stopping, stop, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportScope, setExportScope] = useState<ExportScope>("queue");
   const exporting = useRef(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [isDropTargetActive, setIsDropTargetActive] = useState(false);
@@ -56,13 +58,14 @@ export default function App() {
 
   const duplicateFingerprintCounts = useMemo(() => countFingerprints(queue), [queue]);
   const summary = useMemo(() => summarizeQueue(queue, duplicateFingerprintCounts), [queue, duplicateFingerprintCounts]);
-  const approvedExportCount = useMemo(() => approvedFieldDocuments(queue).length, [queue]);
   const matchedQueue = useMemo(
     () => matchingDocuments(queue, filterValue, attentionFilter, duplicateFingerprintCounts),
     [queue, filterValue, attentionFilter, duplicateFingerprintCounts]
   );
   const filteredQueue = useMemo(() => reviewDocuments(matchedQueue, reviewFilter, sortOrder), [matchedQueue, reviewFilter, sortOrder]);
   const reviewFilterCounts = useMemo(() => countReviewFilters(matchedQueue), [matchedQueue]);
+  const exportQueue = documentsForExport(queue, filteredQueue, exportScope);
+  const approvedExportCount = useMemo(() => approvedFieldDocuments(exportQueue).length, [exportQueue]);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -152,11 +155,11 @@ export default function App() {
 
     try {
       const result = kind === "report"
-        ? await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue), queue.map(document => document.path))
+        ? await window.docent.exportReport(buildInspectionReport(exportQueue, duplicateFingerprintCounts, exportScope === "shown" ? filterValue : ""), queue.map(document => document.path))
         : await window.docent.exportCsv(kind === "approved-fields"
-          ? buildApprovedFieldsCsv(queue)
-          : buildQueueCsv(queue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
-          kind === "approved-fields" ? approvedFieldDocuments(queue).map(({path, sha256}) => ({path, sha256})) : []);
+          ? buildApprovedFieldsCsv(exportQueue)
+          : buildQueueCsv(exportQueue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
+          kind === "approved-fields" ? approvedFieldDocuments(exportQueue).map(({path, sha256}) => ({path, sha256})) : []);
       if (result.sourceProblems?.length) {
         setQueue(current => markUnverifiedSources(current, result.sourceProblems!));
         setReviewFilter("Needs review");
@@ -312,7 +315,7 @@ export default function App() {
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
   const canOperate = workspaceReady && !isRunning && !isExporting;
   const canInspect = canOperate && !fieldDraftOpen;
-  const canExport = canInspect && queue.length > 0;
+  const canExport = canInspect && exportQueue.length > 0;
   const inspectionProgressLabel = formatInspectionProgress(inspectionProgress);
   function focusReview() {
     const heading = document.getElementById("detail-title");
@@ -363,7 +366,15 @@ export default function App() {
             <details className="menu export-menu">
               <summary>Export</summary>
               <div className="menu-card">
-                <p>Queue reports include all files. The approved-fields CSV includes only approved records.</p>
+                <label className="sort-shell">
+                  <span className="search-label">Include files</span>
+                  <select className="sort-select export-scope" value={exportScope} disabled={isExporting || fieldDraftOpen}
+                    onChange={event => setExportScope(event.target.value as ExportScope)}>
+                    <option value="queue">Whole queue ({queue.length})</option>
+                    <option value="shown">Shown files ({filteredQueue.length})</option>
+                  </select>
+                </label>
+                <p>The approved-fields CSV includes only approved records in this selection.</p>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("queue")}>Queue summary (.csv)</button>
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("report")}>Inspection report (.json)</button>
                 <button className="utility-button" type="button" disabled={!canExport || !approvedExportCount}

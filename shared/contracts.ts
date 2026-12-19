@@ -121,6 +121,8 @@ export interface DocentMetadata {
   platform: string;
 }
 
+export type ExportScope = "queue" | "shown";
+
 export type CsvExportKind = "queue" | "approved-fields";
 
 export type ApprovedSource = { path: string; sha256: string };

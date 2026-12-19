@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, escapeCsvValue } from "../src/workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, escapeCsvValue } from "../src/workspace/reports";
 import { countFingerprints } from "../src/workspace/summary";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
@@ -84,4 +84,15 @@ test("inspection issue totals include stale sources and partial OCR without doub
   const report = buildInspectionReport([partial,error],countFingerprints([partial,error]),"");
   assert.equal(report.summary.issues,1);
   assert.equal(report.summary.inspectionIssues,2);
+});
+
+test("shown-file exports contain only their chosen documents", () => {
+  const approved = invoiceFixture("approved.pdf");
+  const pending = workspaceDocument("pending.pdf");
+  const queue = [approved,pending];
+  assert.equal(documentsForExport(queue,[pending],"queue"),queue);
+  const shown = documentsForExport(queue,[pending],"shown");
+  assert.deepEqual(shown,[pending]);
+  assert.equal(approvedFieldDocuments(shown).length,0);
+  assert.ok(!buildQueueCsv(shown,countFingerprints(queue)).includes("approved.pdf"));
 });
