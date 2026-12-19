@@ -480,7 +480,7 @@ ipcMain.handle("app:open-external", async (_event, url: string) => {
   return true;
 });
 
-ipcMain.handle("documents:pick", async (event) => {
+ipcMain.handle("documents:pick-paths", async (event) => {
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow) {
     return [];
@@ -504,7 +504,7 @@ ipcMain.handle("documents:pick", async (event) => {
   if (result.filePaths.length > maxWorkspaceDocuments) {
     throw new Error(`Select no more than ${maxWorkspaceDocuments} files at a time.`);
   }
-  return enqueueInspection(() => inspectDocuments(sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments), event.sender));
+  return sanitizeInspectablePaths(result.filePaths, maxWorkspaceDocuments);
 });
 
 ipcMain.handle("documents:inspect", async (event, filePaths: unknown) =>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeReinspection, extractDroppedPaths, inspectInBatches, offsetProgress } from "../src/workspace/intake";
+import { describeReinspection, extractDroppedPaths, inspectInBatches, inspectPickedPaths, offsetProgress } from "../src/workspace/intake";
 
 test("inspects a large queue in order without crossing the IPC batch limit", async () => {
   const files = Array.from({ length: 53 }, (_, index) => `/fixtures/example-${index}.pdf`);
@@ -38,4 +38,13 @@ test("reinspection distinguishes completed, failed, and missing files", () => {
   assert.equal(describeReinspection(1, [{ status: "Parsed locally" }]), "Inspected 1 file again.");
   assert.equal(describeReinspection(3, [{ status: "Parsed locally" }, { status: "Error" }]),
     "Inspected 2 files again. 1 file needs attention. 1 file was not returned.");
+});
+
+test("native selections use the same bounded batches as dropped files", async () => {
+  let calls = 0;
+  const picked = Array.from({length: 31}, (_,index) => `/fixtures/${index}.pdf`);
+  const documents = await inspectPickedPaths(async()=>picked, async(paths)=>{ calls++; return paths; });
+  assert.equal(calls,2);
+  assert.deepEqual(documents,picked);
+  assert.deepEqual(await inspectPickedPaths(async()=>[],async()=>assert.fail("Canceled picker must not inspect")),[]);
 });

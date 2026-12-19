@@ -135,7 +135,7 @@ export interface ExportReportResult {
 export interface DocentBridge {
   getMetadata: () => Promise<DocentMetadata>;
   openExternal: (url: string) => Promise<boolean>;
-  pickDocuments: () => Promise<DocumentInspection[]>;
+  pickDocumentPaths: () => Promise<string[]>;
   getPathForFile: (file: File) => string;
   inspectDocuments: (paths: string[]) => Promise<DocumentInspection[]>;
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;

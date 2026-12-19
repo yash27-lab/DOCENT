@@ -5,7 +5,7 @@ import type { ApprovedSource, CsvExportKind, DocentBridge, InspectionProgress, I
 const docent = {
   getMetadata: () => ipcRenderer.invoke("app:get-metadata"),
   openExternal: (url: string) => ipcRenderer.invoke("app:open-external", url),
-  pickDocuments: () => ipcRenderer.invoke("documents:pick"),
+  pickDocumentPaths: () => ipcRenderer.invoke("documents:pick-paths"),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   inspectDocuments: (paths: string[]) => ipcRenderer.invoke("documents:inspect", paths),
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => {

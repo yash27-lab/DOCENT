@@ -32,3 +32,11 @@ export function describeReinspection(requested: number, results: readonly Pick<D
   if (missing > 0) parts.push(`${missing} ${missing === 1 ? "file was" : "files were"} not returned.`);
   return parts.join(" ");
 }
+
+export async function inspectPickedPaths<T>(
+  pick: () => Promise<string[]>,
+  inspect: (paths: string[]) => Promise<T[]>,
+  startBatch?: (offset: number, total: number) => void
+): Promise<T[]> {
+  return inspectInBatches(await pick(), inspect, startBatch);
+}

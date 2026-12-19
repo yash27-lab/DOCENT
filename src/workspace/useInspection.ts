@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { DocentBridge, DocumentInspection, InspectionProgress } from "../../shared/contracts";
-import { inspectInBatches, offsetProgress } from "./intake";
+import { inspectInBatches, inspectPickedPaths, offsetProgress } from "./intake";
 
-type InspectionBridge = Pick<DocentBridge, "pickDocuments" | "inspectDocuments" | "onInspectionProgress">;
+type InspectionBridge = Pick<DocentBridge, "pickDocumentPaths" | "inspectDocuments" | "onInspectionProgress">;
 
 export function useInspection(bridge?: InspectionBridge) {
   const [busy, setBusy] = useState(false);
@@ -30,12 +30,14 @@ export function useInspection(bridge?: InspectionBridge) {
     }
   }
 
+  const startBatch = (offset: number, total: number) => { batch.current = { offset, total }; };
+
   return {
     busy,
     progress,
-    pick: () => run((api) => api.pickDocuments()),
+    pick: () => run((api) => inspectPickedPaths(api.pickDocumentPaths, api.inspectDocuments, startBatch)),
     inspect: (paths: readonly string[]) => run((api) =>
-      inspectInBatches(paths, api.inspectDocuments, (offset, total) => { batch.current = { offset, total }; })
+      inspectInBatches(paths, api.inspectDocuments, startBatch)
     )
   };
 }
