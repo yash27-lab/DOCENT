@@ -25,8 +25,10 @@ export function QueueFilters({ search, reviewFilter, sort, attention, reviewCoun
       <div className="panel-toolbar">
         <label className="search-shell">
           <span className="search-label">Search documents</span>
-          <input className="search-input" disabled={disabled} type="search" maxLength={240} placeholder='Name, text, or "exact phrase"'
-            value={search} onChange={(event) => onSearch(event.target.value)} />
+          <input id="queue-search" aria-keyshortcuts="Control+F Meta+F" className="search-input" disabled={disabled} type="search" maxLength={240} placeholder='Name, text, or "exact phrase"'
+            value={search} onChange={(event) => onSearch(event.target.value)} onKeyDown={event => {
+              if (event.key === "Escape" && search) { event.preventDefault(); onSearch(""); }
+            }} />
         </label>
         <label className="sort-shell">
           <span className="search-label">Sort</span>

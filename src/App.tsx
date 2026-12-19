@@ -16,6 +16,7 @@ import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, 
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
+import { isSearchShortcut } from "./workspace/navigation";
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -66,6 +67,19 @@ export default function App() {
   useEffect(() => {
     queueRef.current = queue;
   }, [queue]);
+
+  useEffect(() => {
+    const handleSearchShortcut = (event: KeyboardEvent) => {
+      if (!workspaceReady || fieldDraftOpen || !isSearchShortcut(event)) return;
+      const input = document.getElementById("queue-search") as HTMLInputElement | null;
+      if (!input || input.disabled) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    window.addEventListener("keydown", handleSearchShortcut);
+    return () => window.removeEventListener("keydown", handleSearchShortcut);
+  }, [workspaceReady, fieldDraftOpen]);
 
   function stageFiles(inspected: PickedDocument[]) {
     const result = mergeInspectedDocuments(queueRef.current, inspected);
