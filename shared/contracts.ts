@@ -80,7 +80,15 @@ export type ReviewedFieldValue = {
   correctedAt: string | null;
 };
 
+export type ReportContext = {
+  scope: ExportScope;
+  totalQueueDocuments: number;
+  duplicateCountsScope: "queue";
+  appliedView: (Pick<WorkspaceView, "reviewFilter" | "attentionFilter" | "sortOrder"> & { search: string | null }) | null;
+};
+
 export type InspectionReport = {
+  context?: ReportContext;
   generatedAt: string;
   summary: {
     documentsSelected: number;

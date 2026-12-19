@@ -13,7 +13,7 @@ import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } fro
 import { countReviewFilters, matchingDocuments, nextReviewDocument, previousReviewDocument, reviewDocuments } from "./workspace/query";
 import { QueueFilters, QueueList } from "./workspace/QueuePane";
 import { DocumentPane } from "./workspace/DocumentPane";
-import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport } from "./workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, reportContext } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
@@ -155,7 +155,8 @@ export default function App() {
 
     try {
       const result = kind === "report"
-        ? await window.docent.exportReport(buildInspectionReport(exportQueue, duplicateFingerprintCounts, exportScope === "shown" ? filterValue : ""), queue.map(document => document.path))
+        ? await window.docent.exportReport(buildInspectionReport(exportQueue, duplicateFingerprintCounts, exportScope === "shown" ? filterValue : "",
+          reportContext(exportScope, queue.length, { search: filterValue, reviewFilter, attentionFilter, sortOrder })), queue.map(document => document.path))
         : await window.docent.exportCsv(kind === "approved-fields"
           ? buildApprovedFieldsCsv(exportQueue)
           : buildQueueCsv(exportQueue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, escapeCsvValue } from "../src/workspace/reports";
+import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, escapeCsvValue, reportContext } from "../src/workspace/reports";
 import { countFingerprints } from "../src/workspace/summary";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
@@ -95,4 +95,16 @@ test("shown-file exports contain only their chosen documents", () => {
   assert.deepEqual(shown,[pending]);
   assert.equal(approvedFieldDocuments(shown).length,0);
   assert.ok(!buildQueueCsv(shown,countFingerprints(queue)).includes("approved.pdf"));
+});
+
+test("report context records whether filters and ordering were actually applied", () => {
+  const first = workspaceDocument("one.pdf");
+  const second = workspaceDocument("two.pdf");
+  const view = {search:"  one  ",reviewFilter:"All" as const,attentionFilter:"Duplicates" as const,sortOrder:"name" as const};
+  const report = buildInspectionReport([first],countFingerprints([first,second]),"one",reportContext("shown",2,view));
+  assert.equal(report.context?.scope,"shown");
+  assert.equal(report.context?.appliedView?.search,"one");
+  assert.equal(report.context?.totalQueueDocuments,2);
+  assert.equal(report.documents[0].duplicateCount,2);
+  assert.equal(reportContext("queue",2,view).appliedView,null);
 });
