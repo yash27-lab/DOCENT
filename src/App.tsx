@@ -40,7 +40,7 @@ export default function App() {
   const [fieldDraftOpen, setFieldDraftOpen] = useState(false);
   const {
     queue, setQueue, filterValue, setFilterValue,
-    selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder,
+    selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder, attentionFilter, setAttentionFilter,
     ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry,
     dirty, saveFailed, saveLabel, saveNow
   } = useWorkspace(window.docent, fieldDraftOpen);
@@ -57,8 +57,8 @@ export default function App() {
   const summary = useMemo(() => summarizeQueue(queue, duplicateFingerprintCounts), [queue, duplicateFingerprintCounts]);
   const approvedExportCount = useMemo(() => approvedFieldDocuments(queue).length, [queue]);
   const filteredQueue = useMemo(
-    () => visibleDocuments(queue, filterValue, reviewFilter, sortOrder),
-    [queue, filterValue, reviewFilter, sortOrder]
+    () => visibleDocuments(queue, filterValue, reviewFilter, sortOrder, attentionFilter, duplicateFingerprintCounts),
+    [queue, filterValue, reviewFilter, sortOrder, attentionFilter, duplicateFingerprintCounts]
   );
   const reviewFilterCounts = useMemo(() => {
     const counts = new Map<ReviewFilter, number>([["All", queue.length], ["Awaiting review", summary.pendingReview + summary.needsReview]]);
@@ -81,6 +81,7 @@ export default function App() {
       setSelectedDocumentId(result.selectedId);
       setFilterValue("");
       setReviewFilter("All");
+      setAttentionFilter("All files");
     }
     const changes = [];
     if (result.added > 0) changes.push(`Added ${result.added} ${result.added === 1 ? "file" : "files"}.`);
@@ -152,6 +153,7 @@ export default function App() {
       if (result.sourceProblems?.length) {
         setQueue(current => markUnverifiedSources(current, result.sourceProblems!));
         setReviewFilter("Needs review");
+        setAttentionFilter("All files");
         setFilterValue("");
         setSelectedDocumentId(result.sourceProblems[0].path);
       }
@@ -209,6 +211,7 @@ export default function App() {
     setQueue([]);
     setFilterValue("");
     setReviewFilter("All");
+    setAttentionFilter("All files");
     setSortOrder("added");
     setSelectedDocumentId(null);
     setConfirmClear(false);
@@ -312,6 +315,7 @@ export default function App() {
   const resetFilters = () => {
     setFilterValue("");
     setReviewFilter("All");
+    setAttentionFilter("All files");
   };
 
   return (
@@ -414,8 +418,8 @@ export default function App() {
                 <button className="utility-button utility-button-danger" type="button" disabled={!canInspect} onClick={handleClearQueue}>Remove all</button>
               </div>
             )}
-            <QueueFilters disabled={fieldDraftOpen || !workspaceReady} search={filterValue} reviewFilter={reviewFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
-              onSearch={setFilterValue} onReviewFilter={setReviewFilter} onSort={setSortOrder} />
+            <QueueFilters disabled={fieldDraftOpen || !workspaceReady} search={filterValue} reviewFilter={reviewFilter} attention={attentionFilter} sort={sortOrder} reviewCounts={reviewFilterCounts}
+              onSearch={setFilterValue} onReviewFilter={setReviewFilter} onAttention={setAttentionFilter} onSort={setSortOrder} />
             <QueueList locked={fieldDraftOpen} documents={filteredQueue} queueSize={queue.length} selectedId={selectedDocument?.id ?? null}
               fingerprints={duplicateFingerprintCounts} onSelect={setSelectedDocumentId} onAdd={handlePickDocuments}
               canAdd={canInspect} onReset={resetFilters} />

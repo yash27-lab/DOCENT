@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import type { WorkspaceDocument } from "../../shared/contracts";
-import { reviewFilterOptions, type QueueSortOrder, type ReviewFilter } from "./query";
+import { attentionFilterOptions, reviewFilterOptions, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "./query";
 import { countFingerprint } from "./summary";
 import { activeCorrections } from "../../shared/field-review";
 
@@ -9,13 +9,15 @@ interface QueueFiltersProps {
   search: string;
   reviewFilter: ReviewFilter;
   sort: QueueSortOrder;
+  attention: AttentionFilter;
   reviewCounts: ReadonlyMap<ReviewFilter, number>;
   onSearch: (value: string) => void;
   onReviewFilter: (value: ReviewFilter) => void;
   onSort: (value: QueueSortOrder) => void;
+  onAttention: (value: AttentionFilter) => void;
 }
 
-export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearch, onReviewFilter, onSort, disabled }: QueueFiltersProps) {
+export function QueueFilters({ search, reviewFilter, sort, attention, reviewCounts, onSearch, onReviewFilter, onSort, onAttention, disabled }: QueueFiltersProps) {
   return (
     <div className="queue-filters">
       <div className="panel-toolbar">
@@ -32,6 +34,13 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
             <option value="size">Largest first</option>
             <option value="pages">Most pages</option>
             <option value="modified">Recently modified</option>
+          </select>
+        </label>
+        <label className="sort-shell">
+          <span className="search-label">Show files</span>
+          <select className="sort-select attention-select" disabled={disabled} value={attention}
+            onChange={event => onAttention(event.target.value as AttentionFilter)}>
+            {attentionFilterOptions.map(option => <option key={option}>{option}</option>)}
           </select>
         </label>
       </div>

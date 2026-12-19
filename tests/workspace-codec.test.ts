@@ -47,13 +47,13 @@ test("an approved snapshot with no source fingerprint must be checked again", ()
 
 test("restores queue filters, sort order, and a valid selected file", () => {
   const file = invoiceFixture();
-  const view = { reviewFilter: "Awaiting review", sortOrder: "name", selectedDocumentId: file.id };
+  const view = { reviewFilter: "Awaiting review", sortOrder: "name", selectedDocumentId: file.id, attentionFilter: "Edited fields" };
   const state = sanitizeWorkspaceState({ version: 1, documents: [file], view, filterValue: "invoice" });
   assert.deepEqual(state?.view, view);
   assert.equal(state?.filterValue, "invoice");
   const invalid = sanitizeWorkspaceState({ version: 1, documents: [file],
     view: { reviewFilter: "unknown", sortOrder: "unknown", selectedDocumentId: "/missing.pdf" } });
-  assert.deepEqual(invalid?.view, { reviewFilter: "All", sortOrder: "added", selectedDocumentId: null });
+  assert.deepEqual(invalid?.view, { reviewFilter: "All", sortOrder: "added", selectedDocumentId: null, attentionFilter: "All files" });
 });
 
 test("restored metrics use valid counts and identifier findings never display unmasked saved examples", () => {

@@ -8,7 +8,7 @@ import { sanitizeOcrResult } from "./local-ocr";
 import { createEmptyPiiScan, riskFromFindings, type PiiCategory } from "./pii-detection";
 import { countOr, nullableCount } from "../shared/counts";
 import { getExtension, isSupportedDocumentPath } from "./document-paths";
-import { defaultWorkspaceView, queueSortOrders, reviewFilterOptions, type WorkspaceView } from "../shared/review-options";
+import { attentionFilterOptions, defaultWorkspaceView, queueSortOrders, reviewFilterOptions, type WorkspaceView } from "../shared/review-options";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -290,7 +290,8 @@ function sanitizeWorkspaceView(input: unknown, documents: readonly WorkspaceDocu
   const reviewFilter = reviewFilterOptions.find((option) => option === input.reviewFilter) ?? defaultWorkspaceView.reviewFilter;
   const sortOrder = queueSortOrders.find((option) => option === input.sortOrder) ?? defaultWorkspaceView.sortOrder;
   const selectedDocumentId = documents.find((document) => document.id === input.selectedDocumentId)?.id ?? null;
-  return { reviewFilter, sortOrder, selectedDocumentId };
+  const attentionFilter = attentionFilterOptions.find(option => option === input.attentionFilter) ?? defaultWorkspaceView.attentionFilter;
+  return { reviewFilter, sortOrder, selectedDocumentId, attentionFilter };
 }
 
 export function sanitizeWorkspaceState(input: unknown): WorkspaceState | null {

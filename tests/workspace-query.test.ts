@@ -64,3 +64,14 @@ test("recent modification order keeps missing dates last", () => {
   const recent = workspaceDocument("new.pdf",{modifiedAt:"2026-12-19T00:00:00Z"});
   assert.deepEqual(visibleDocuments([unknown,old,recent],"","All","modified"),[recent,old,unknown]);
 });
+
+test("inspection and duplicate filters keep the review filter independent", () => {
+  const ready = workspaceDocument("a.pdf");
+  const copy = workspaceDocument("b.pdf");
+  const failed = workspaceDocument("error.pdf",{status:"Error",sha256:""});
+  const restricted = workspaceDocument("restricted.pdf",{sha256:"c".repeat(64),analysis:{...ready.analysis,sensitivity:"Restricted"}});
+  const items = [ready,copy,failed,restricted];
+  assert.deepEqual(visibleDocuments(items,"","All","added","Duplicates"),[ready,copy]);
+  assert.deepEqual(visibleDocuments(items,"","All","added","Inspection issues"),[failed]);
+  assert.deepEqual(visibleDocuments(items,"restricted","All","added","Restricted"),[restricted]);
+});

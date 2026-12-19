@@ -1,8 +1,25 @@
 import type { WorkspaceDocument } from "../../shared/contracts";
-import { activeCorrections } from "../../shared/field-review";
+import { activeCorrections, hasFingerprint } from "../../shared/field-review";
 
-import { isAwaitingReview, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
-export { reviewFilterOptions, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
+import { isAwaitingReview, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
+export { attentionFilterOptions, reviewFilterOptions, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
+
+import { countFingerprint, countFingerprints } from "./summary";
+import { canOpenSourceExtension } from "../../shared/document-types";
+
+export function hasInspectionIssue(document: WorkspaceDocument): boolean {
+  return document.status === "Error" || Boolean(document.review.requiresReinspection) || !hasFingerprint(document) ||
+    document.ocr.status === "Partial" || document.ocr.status === "Failed" ||
+    (document.status === "Metadata only" && canOpenSourceExtension(document.extension));
+}
+
+export function matchesAttention(document: WorkspaceDocument, filter: AttentionFilter, fingerprints: ReadonlyMap<string, number>): boolean {
+  if (filter === "Inspection issues") return hasInspectionIssue(document);
+  if (filter === "Restricted") return document.analysis.sensitivity === "Restricted";
+  if (filter === "Duplicates") return countFingerprint(document, fingerprints) > 1;
+  if (filter === "Edited fields") return activeCorrections(document).length > 0;
+  return true;
+}
 
 const fileNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -60,10 +77,13 @@ export function visibleDocuments(
   queue: readonly WorkspaceDocument[],
   search: string,
   reviewFilter: ReviewFilter,
-  sort: QueueSortOrder
+  sort: QueueSortOrder,
+  attention: AttentionFilter = "All files",
+  fingerprints: ReadonlyMap<string, number> = countFingerprints(queue)
 ) {
   const terms = parseSearchTerms(search);
   const items = queue.filter((document) => {
+    if (!matchesAttention(document, attention, fingerprints)) return false;
     if (reviewFilter === "Awaiting review") {
       if (!isAwaitingReview(document.review.status)) return false;
     } else if (reviewFilter !== "All" && document.review.status !== reviewFilter) {
