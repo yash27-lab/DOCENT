@@ -45,7 +45,7 @@ export default function App() {
     dirty, saveFailed, saveLabel, saveNow
   } = useWorkspace(window.docent, fieldDraftOpen);
   const [confirmClear, setConfirmClear] = useState(false);
-  const { busy: isRunning, progress: inspectionProgress, pick, inspect } = useInspection(window.docent);
+  const { busy: isRunning, progress: inspectionProgress, stopping, stop, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
   const exporting = useRef(false);
   const [statusMessage, setStatusMessage] = useState("");
@@ -93,7 +93,8 @@ export default function App() {
     const messages = [
       result.documents.length ? stageFiles(result.documents) : "",
       !result.documents.length && result.requested > 0 && !result.error ? "No supported documents returned." : "",
-      result.error ? `Inspection stopped: ${result.error}` : ""
+      result.error ? `Inspection stopped: ${result.error}` : "",
+      result.stopped ? `Stopped. ${result.requested - result.documents.length} files not returned.` : ""
     ];
     setStatusMessage(messages.filter(Boolean).join(" "));
   }
@@ -123,7 +124,8 @@ export default function App() {
       if (!inspected) return;
       if (inspected.documents.length) setQueue((current) => applyReinspection(current, inspected.documents));
       setStatusMessage([describeReinspection(inspected.requested, inspected.documents),
-        inspected.error ? `Inspection stopped: ${inspected.error}` : ""].filter(Boolean).join(" "));
+        inspected.error ? `Inspection stopped: ${inspected.error}` : "",
+        inspected.stopped ? "Stopped after the current group." : ""].filter(Boolean).join(" "));
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to re-run local inspection."));
     }
@@ -372,7 +374,10 @@ export default function App() {
           {workspaceLoading && <p>Opening saved queue…</p>}
           {fieldDraftOpen && <p>Save or cancel the field edit before moving to another document.</p>}
           {isRunning && (
-            <p>{inspectionProgress ? <><strong>{inspectionProgressLabel}</strong> · {inspectionProgress.fileName} · {inspectionProgress.detail}</> : "Preparing files…"}</p>
+            <div className="workspace-alert inspection-alert">
+              <span>{inspectionProgress ? <><strong>{inspectionProgressLabel}</strong> · {inspectionProgress.fileName} · {inspectionProgress.detail}</> : "Preparing files…"}</span>
+              <button className="utility-button" type="button" disabled={stopping} onClick={stop}>{stopping ? "Stopping…" : "Stop after group"}</button>
+            </div>
           )}
           {isExporting && <p>Preparing and saving export…</p>}
           {!isRunning && statusMessage && <p>{statusMessage}</p>}

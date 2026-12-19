@@ -5,26 +5,34 @@ export interface InspectionBatchResult<T> {
   documents: T[];
   requested: number;
   error: string | null;
+  stopped: boolean;
 }
+
+type BatchOptions = { shouldStop?: () => boolean; batchSize?: number };
 
 export async function inspectInBatches<T>(
   paths: readonly string[],
   inspect: (paths: string[]) => Promise<T[]>,
-  startBatch?: (offset: number, total: number) => void
+  startBatch?: (offset: number, total: number) => void,
+  options: BatchOptions = {}
 ): Promise<InspectionBatchResult<T>> {
   const unique = [...new Set(paths)];
   const documents: T[] = [];
   let error: string | null = null;
-  for (let offset = 0; offset < unique.length; offset += inspectionBatchSize) {
+  let stopped = false;
+  const requestedSize = options.batchSize ?? inspectionBatchSize;
+  const size = Number.isSafeInteger(requestedSize) ? Math.max(1, Math.min(inspectionBatchSize, requestedSize)) : inspectionBatchSize;
+  for (let offset = 0; offset < unique.length; offset += size) {
+    if (options.shouldStop?.()) { stopped = true; break; }
     startBatch?.(offset, unique.length);
     try {
-      documents.push(...(await inspect(unique.slice(offset, offset + inspectionBatchSize))));
+      documents.push(...(await inspect(unique.slice(offset, offset + size))));
     } catch (failure) {
       error = failure instanceof Error && failure.message ? failure.message : "Inspection could not continue.";
       break;
     }
   }
-  return { documents, requested: unique.length, error };
+  return { documents, requested: unique.length, error, stopped };
 }
 
 export function extractDroppedPaths<T>(files: ArrayLike<T>, getPath: (file: T) => string): string[] {
@@ -48,7 +56,8 @@ export function describeReinspection(requested: number, results: readonly Pick<D
 export async function inspectPickedPaths<T>(
   pick: () => Promise<string[]>,
   inspect: (paths: string[]) => Promise<T[]>,
-  startBatch?: (offset: number, total: number) => void
+  startBatch?: (offset: number, total: number) => void,
+  options: BatchOptions = {}
 ): Promise<InspectionBatchResult<T>> {
-  return inspectInBatches(await pick(), inspect, startBatch);
+  return inspectInBatches(await pick(), inspect, startBatch, options);
 }

@@ -12,11 +12,11 @@ test("inspects a large queue in order without crossing the IPC batch limit", asy
   }, (offset, total) => positions.push([offset, total]));
   assert.deepEqual(batchSizes, [24, 24, 5]);
   assert.deepEqual(positions, [[0, 53], [24, 53], [48, 53]]);
-  assert.deepEqual(results, {documents:files,requested:files.length,error:null});
+  assert.deepEqual(results, {documents:files,requested:files.length,error:null,stopped:false});
 });
 
 test("does not request inspection for an empty queue", async () => {
-  assert.deepEqual(await inspectInBatches([], async () => assert.fail("unexpected inspection")), {documents:[],requested:0,error:null});
+  assert.deepEqual(await inspectInBatches([], async () => assert.fail("unexpected inspection")), {documents:[],requested:0,error:null,stopped:false});
 });
 
 test("later batches report progress within the full queue", () => {
@@ -56,4 +56,13 @@ test("completed inspection results survive a later batch failure", async () => {
   assert.deepEqual(result.documents,files.slice(0,24));
   assert.equal(result.requested,50);
   assert.equal(result.error,"Disconnected");
+});
+
+test("stopping after a group preserves its results and does not start another group", async () => {
+  const files = ["a","b","c","d","e","f"];
+  let stop = false;
+  const result = await inspectInBatches(files,async(paths)=>{ stop=true; return paths; },undefined,{batchSize:2,shouldStop:()=>stop});
+  assert.deepEqual(result.documents,["a","b"]);
+  assert.equal(result.stopped,true);
+  assert.equal(result.requested,6);
 });

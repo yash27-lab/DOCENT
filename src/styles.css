@@ -314,3 +314,4 @@ dd { margin: 4px 0 0; font-weight: 600; }
   .queue-heading, .queue-filters, .clear-prompt { flex: none; }
   .queue-list { min-height: 0; flex: 1 1 auto; }
 }
+.inspection-alert { color: var(--text); background: var(--accent-soft); }
