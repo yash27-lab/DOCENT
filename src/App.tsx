@@ -18,6 +18,7 @@ import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace
 import { useWorkspace } from "./workspace/useWorkspace";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
 import { isSearchShortcut } from "./workspace/navigation";
+import { closeMenu, useDismissableMenu } from "./workspace/useDismissableMenu";
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -51,6 +52,8 @@ export default function App() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope>("queue");
   const exporting = useRef(false);
+  const exportMenu = useDismissableMenu();
+  const helpMenu = useDismissableMenu();
   const [statusMessage, setStatusMessage] = useState("");
   const [isDropTargetActive, setIsDropTargetActive] = useState(false);
   const dragDepthRef = useRef(0);
@@ -150,6 +153,7 @@ export default function App() {
   async function handleExport(kind: "report" | "queue" | "approved-fields") {
     if (!canExport || exporting.current || (kind === "approved-fields" && !approvedExportCount)) return;
     exporting.current = true;
+    closeMenu(exportMenu.current, true);
     setIsExporting(true);
     setStatusMessage("");
 
@@ -344,7 +348,7 @@ export default function App() {
         <div className="header-actions">
           {saveLabel && <span className="save-label" role="status" data-unsaved={dirty || fieldDraftOpen}>{fieldDraftOpen ? "Unfinished field edit" : saveLabel}</span>}
           {dirty && !saveFailed && !fieldDraftOpen && <button className="utility-button" type="button" onClick={saveNow}>Save now</button>}
-          <details className="menu help-menu">
+          <details className="menu help-menu" ref={helpMenu}>
           <summary>About</summary>
           <div className="menu-card">
             <p>DOCENT reads PDFs, PNGs, and JPEGs on this device. Other supported files show file details only.</p>
@@ -364,7 +368,7 @@ export default function App() {
           <div className="workspace-actions">
             <button className="primary-button" type="button" disabled={!canInspect} onClick={handlePickDocuments}>Add files</button>
             <button className="utility-button" type="button" disabled={!canInspect || queue.length === 0} onClick={() => handleReinspect(queue.map((file) => file.path))}>Inspect all again</button>
-            <details className="menu export-menu">
+            <details className="menu export-menu" ref={exportMenu}>
               <summary>Export</summary>
               <div className="menu-card">
                 <label className="sort-shell">
@@ -380,6 +384,7 @@ export default function App() {
                 <button className="utility-button" type="button" disabled={!canExport} onClick={() => handleExport("report")}>Inspection report (.json)</button>
                 <button className="utility-button" type="button" disabled={!canExport || !approvedExportCount}
                   onClick={() => handleExport("approved-fields")}>Approved fields (.csv) · {approvedExportCount}</button>
+                {!approvedExportCount && <small>Approve a file with extracted fields to enable the approved-fields export.</small>}
                 <small>Queue reports include file paths. JSON and approved-field exports can contain sensitive values.</small>
               </div>
             </details>
