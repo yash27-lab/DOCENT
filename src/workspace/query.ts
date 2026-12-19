@@ -76,6 +76,11 @@ export function visibleDocuments(
   if (sort === "name") items.sort((left, right) => fileNameOrder.compare(left.name, right.name));
   if (sort === "size") items.sort((left, right) => right.fileSizeBytes - left.fileSizeBytes);
   if (sort === "pages") items.sort((left, right) => (right.pageCount ?? -1) - (left.pageCount ?? -1));
+  if (sort === "modified") items.sort((left,right) => {
+    const a = Date.parse(left.modifiedAt), b = Date.parse(right.modifiedAt);
+    const timeA = Number.isFinite(a) ? a : -Infinity, timeB = Number.isFinite(b) ? b : -Infinity;
+    return timeA === timeB ? 0 : timeA > timeB ? -1 : 1;
+  });
   return items;
 }
 

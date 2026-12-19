@@ -57,3 +57,10 @@ test("fingerprints and source-review reasons are searchable without matching oth
   assert.deepEqual(visibleDocuments([first,second],"C3C3C3","All","added"),[first]);
   assert.deepEqual(visibleDocuments([first,second],'"source needs inspection"',"All","added"),[first]);
 });
+
+test("recent modification order keeps missing dates last", () => {
+  const old = workspaceDocument("old.pdf",{modifiedAt:"2026-01-01T00:00:00Z"});
+  const unknown = workspaceDocument("unknown.pdf",{modifiedAt:""});
+  const recent = workspaceDocument("new.pdf",{modifiedAt:"2026-12-19T00:00:00Z"});
+  assert.deepEqual(visibleDocuments([unknown,old,recent],"","All","modified"),[recent,old,unknown]);
+});

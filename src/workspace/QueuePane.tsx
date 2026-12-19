@@ -31,6 +31,7 @@ export function QueueFilters({ search, reviewFilter, sort, reviewCounts, onSearc
             <option value="name">File name</option>
             <option value="size">Largest first</option>
             <option value="pages">Most pages</option>
+            <option value="modified">Recently modified</option>
           </select>
         </label>
       </div>
