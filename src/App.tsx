@@ -6,7 +6,7 @@ import type {
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
-import { extractDroppedPaths, describeReinspection } from "./workspace/intake";
+import { extractDroppedPaths, describeReinspection, type InspectionBatchResult } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
 import { nextReviewDocument, visibleDocuments, type ReviewFilter } from "./workspace/query";
@@ -86,7 +86,16 @@ export default function App() {
     if (result.added > 0) changes.push(`Added ${result.added} ${result.added === 1 ? "file" : "files"}.`);
     if (result.updated > 0) changes.push(`Refreshed ${result.updated} ${result.updated === 1 ? "file" : "files"}.`);
     if (result.skipped > 0) changes.push(`Queue limit: ${maxWorkspaceDocuments} files. ${result.skipped} not added.`);
-    setStatusMessage(changes.join(" "));
+    return changes.join(" ");
+  }
+
+  function finishIntake(result: InspectionBatchResult<PickedDocument>) {
+    const messages = [
+      result.documents.length ? stageFiles(result.documents) : "",
+      !result.documents.length && result.requested > 0 && !result.error ? "No supported documents returned." : "",
+      result.error ? `Inspection stopped: ${result.error}` : ""
+    ];
+    setStatusMessage(messages.filter(Boolean).join(" "));
   }
 
   async function handlePickDocuments() {
@@ -96,11 +105,7 @@ export default function App() {
     try {
       const picked = await pick();
 
-      if (!picked?.length) {
-        return;
-      }
-
-      stageFiles(picked);
+      if (picked) finishIntake(picked);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the selected documents."));
     }
@@ -116,8 +121,9 @@ export default function App() {
     try {
       const inspected = await inspect(paths);
       if (!inspected) return;
-      setQueue((current) => applyReinspection(current, inspected));
-      setStatusMessage(describeReinspection(paths.length, inspected));
+      if (inspected.documents.length) setQueue((current) => applyReinspection(current, inspected.documents));
+      setStatusMessage([describeReinspection(inspected.requested, inspected.documents),
+        inspected.error ? `Inspection stopped: ${inspected.error}` : ""].filter(Boolean).join(" "));
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to re-run local inspection."));
     }
@@ -280,12 +286,7 @@ export default function App() {
       const inspected = await inspect(droppedPaths);
       if (!inspected) return;
 
-      if (inspected.length === 0) {
-        setStatusMessage("No supported documents were found in the dropped selection.");
-        return;
-      }
-
-      stageFiles(inspected);
+      finishIntake(inspected);
     } catch (error) {
       setStatusMessage(getErrorMessage(error, "Unable to inspect the dropped documents."));
     }

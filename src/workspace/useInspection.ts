@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DocentBridge, DocumentInspection, InspectionProgress } from "../../shared/contracts";
-import { inspectInBatches, inspectPickedPaths, offsetProgress } from "./intake";
+import { inspectInBatches, inspectPickedPaths, offsetProgress, type InspectionBatchResult } from "./intake";
 
 type InspectionBridge = Pick<DocentBridge, "pickDocumentPaths" | "inspectDocuments" | "onInspectionProgress">;
 
@@ -16,7 +16,7 @@ export function useInspection(bridge?: InspectionBridge) {
     setProgress(position ? offsetProgress(update, position.offset, position.total) : update);
   }), [bridge]);
 
-  async function run(task: (api: InspectionBridge) => Promise<DocumentInspection[]>) {
+  async function run(task: (api: InspectionBridge) => Promise<InspectionBatchResult<DocumentInspection>>) {
     if (!bridge || inFlight.current) return null;
     inFlight.current = true;
     setBusy(true);

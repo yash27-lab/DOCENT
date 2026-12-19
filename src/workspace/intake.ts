@@ -1,18 +1,30 @@
 import type { DocumentInspection, InspectionProgress } from "../../shared/contracts";
 import { inspectionBatchSize } from "../../shared/limits";
 
+export interface InspectionBatchResult<T> {
+  documents: T[];
+  requested: number;
+  error: string | null;
+}
+
 export async function inspectInBatches<T>(
   paths: readonly string[],
   inspect: (paths: string[]) => Promise<T[]>,
   startBatch?: (offset: number, total: number) => void
-): Promise<T[]> {
+): Promise<InspectionBatchResult<T>> {
   const unique = [...new Set(paths)];
-  const results: T[] = [];
+  const documents: T[] = [];
+  let error: string | null = null;
   for (let offset = 0; offset < unique.length; offset += inspectionBatchSize) {
     startBatch?.(offset, unique.length);
-    results.push(...(await inspect(unique.slice(offset, offset + inspectionBatchSize))));
+    try {
+      documents.push(...(await inspect(unique.slice(offset, offset + inspectionBatchSize))));
+    } catch (failure) {
+      error = failure instanceof Error && failure.message ? failure.message : "Inspection could not continue.";
+      break;
+    }
   }
-  return results;
+  return { documents, requested: unique.length, error };
 }
 
 export function extractDroppedPaths<T>(files: ArrayLike<T>, getPath: (file: T) => string): string[] {
@@ -37,6 +49,6 @@ export async function inspectPickedPaths<T>(
   pick: () => Promise<string[]>,
   inspect: (paths: string[]) => Promise<T[]>,
   startBatch?: (offset: number, total: number) => void
-): Promise<T[]> {
+): Promise<InspectionBatchResult<T>> {
   return inspectInBatches(await pick(), inspect, startBatch);
 }

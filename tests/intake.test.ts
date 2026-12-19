@@ -12,11 +12,11 @@ test("inspects a large queue in order without crossing the IPC batch limit", asy
   }, (offset, total) => positions.push([offset, total]));
   assert.deepEqual(batchSizes, [24, 24, 5]);
   assert.deepEqual(positions, [[0, 53], [24, 53], [48, 53]]);
-  assert.deepEqual(results, files);
+  assert.deepEqual(results, {documents:files,requested:files.length,error:null});
 });
 
 test("does not request inspection for an empty queue", async () => {
-  assert.deepEqual(await inspectInBatches([], async () => assert.fail("unexpected inspection")), []);
+  assert.deepEqual(await inspectInBatches([], async () => assert.fail("unexpected inspection")), {documents:[],requested:0,error:null});
 });
 
 test("later batches report progress within the full queue", () => {
@@ -45,6 +45,15 @@ test("native selections use the same bounded batches as dropped files", async ()
   const picked = Array.from({length: 31}, (_,index) => `/fixtures/${index}.pdf`);
   const documents = await inspectPickedPaths(async()=>picked, async(paths)=>{ calls++; return paths; });
   assert.equal(calls,2);
-  assert.deepEqual(documents,picked);
-  assert.deepEqual(await inspectPickedPaths(async()=>[],async()=>assert.fail("Canceled picker must not inspect")),[]);
+  assert.deepEqual(documents.documents,picked);
+  assert.deepEqual((await inspectPickedPaths(async()=>[],async()=>assert.fail("Canceled picker must not inspect"))).documents,[]);
+});
+
+test("completed inspection results survive a later batch failure", async () => {
+  const files = Array.from({length:50},(_,index)=>`file-${index}`);
+  let calls = 0;
+  const result = await inspectInBatches(files,async(paths)=>{ if (++calls===2) throw new Error("Disconnected"); return paths; });
+  assert.deepEqual(result.documents,files.slice(0,24));
+  assert.equal(result.requested,50);
+  assert.equal(result.error,"Disconnected");
 });
