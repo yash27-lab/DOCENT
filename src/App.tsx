@@ -379,7 +379,7 @@ export default function App() {
           <div><dt>Awaiting review</dt><dd>{summary.pendingReview + summary.needsReview}</dd></div>
           <div><dt>Approved</dt><dd>{summary.approved}</dd></div>
           <div><dt>Restricted</dt><dd>{summary.restricted}</dd></div>
-          <div><dt>Inspection errors</dt><dd>{summary.issues}</dd></div>
+          <div><dt>Inspection issues</dt><dd>{summary.inspectionIssues}</dd></div>
         </dl>
 
         {workspaceIssue && (

@@ -1,17 +1,11 @@
 import type { WorkspaceDocument } from "../../shared/contracts";
-import { activeCorrections, hasFingerprint } from "../../shared/field-review";
+import { activeCorrections } from "../../shared/field-review";
 
 import { isAwaitingReview, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
 export { attentionFilterOptions, reviewFilterOptions, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
 
 import { countFingerprint, countFingerprints } from "./summary";
-import { canOpenSourceExtension } from "../../shared/document-types";
-
-export function hasInspectionIssue(document: WorkspaceDocument): boolean {
-  return document.status === "Error" || Boolean(document.review.requiresReinspection) || !hasFingerprint(document) ||
-    document.ocr.status === "Partial" || document.ocr.status === "Failed" ||
-    (document.status === "Metadata only" && canOpenSourceExtension(document.extension));
-}
+import { hasInspectionIssue } from "./inspection-state";
 
 export function matchesAttention(document: WorkspaceDocument, filter: AttentionFilter, fingerprints: ReadonlyMap<string, number>): boolean {
   if (filter === "Inspection issues") return hasInspectionIssue(document);

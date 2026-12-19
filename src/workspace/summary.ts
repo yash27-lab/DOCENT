@@ -1,5 +1,6 @@
 import type { WorkspaceDocument } from "../../shared/contracts";
 import { activeCorrections } from "../../shared/field-review";
+import { hasInspectionIssue } from "./inspection-state";
 
 export function countFingerprints(queue: readonly WorkspaceDocument[]) {
   const counts = new Map<string, number>();
@@ -16,13 +17,14 @@ export function countFingerprint(document: WorkspaceDocument, counts: ReadonlyMa
 export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints: ReadonlyMap<string, number>) {
   const summary = {
     documentsSelected: queue.length, parsedLocally: 0, ocrCompleted: 0, ocrPartial: 0, classified: 0, metadataOnly: 0,
-    issues: 0, restricted: 0, duplicates: 0, totalPages: 0, pendingReview: 0, approved: 0,
+    issues: 0, inspectionIssues: 0, restricted: 0, duplicates: 0, totalPages: 0, pendingReview: 0, approved: 0,
     needsReview: 0, rejected: 0, documentsWithPii: 0, highPiiRisk: 0, documentsWithEdits: 0, correctedFields: 0
   };
   for (const document of queue) {
     const { status, analysis, ocr, review, pii } = document;
     if (status === "Parsed locally") summary.parsedLocally++;
     if (status === "Error") summary.issues++;
+    if (hasInspectionIssue(document)) summary.inspectionIssues++;
     if (status === "Metadata only") summary.metadataOnly++;
     if (ocr.status === "Completed") summary.ocrCompleted++;
     if (ocr.status === "Partial") summary.ocrPartial++;

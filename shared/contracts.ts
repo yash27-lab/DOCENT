@@ -90,6 +90,7 @@ export type InspectionReport = {
     classified: number;
     metadataOnly: number;
     issues: number;
+    inspectionIssues?: number;
     restricted: number;
     duplicates: number;
     totalPages: number;

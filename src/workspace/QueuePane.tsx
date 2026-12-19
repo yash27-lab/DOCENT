@@ -4,6 +4,7 @@ import type { WorkspaceDocument } from "../../shared/contracts";
 import { attentionFilterOptions, reviewFilterOptions, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "./query";
 import { countFingerprint } from "./summary";
 import { activeCorrections } from "../../shared/field-review";
+import { inspectionWarnings } from "./inspection-state";
 
 interface QueueFiltersProps {
   disabled?: boolean;
@@ -123,7 +124,7 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
         const canTab = selected || (selectedId === null && index === 0);
         const correctionCount = activeCorrections(document).length;
         const flags = [
-          document.status === "Error" ? "Inspection failed" : null,
+          ...inspectionWarnings(document),
           document.analysis.sensitivity === "Restricted" ? "Restricted" : null,
           document.pii.riskLevel === "High" ? "High identifier risk" : null,
           countFingerprint(document, fingerprints) > 1 ? "Duplicate" : null

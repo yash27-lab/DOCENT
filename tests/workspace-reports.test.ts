@@ -76,3 +76,12 @@ test("inspection summaries count partial OCR separately from completed OCR", () 
   assert.equal(summary.ocrCompleted,0);
   assert.equal(summary.ocrPartial,1);
 });
+
+test("inspection issue totals include stale sources and partial OCR without double counting", () => {
+  const original = workspaceDocument("sample.pdf");
+  const partial = {...original,ocr:{...original.ocr,status:"Partial" as const},review:{...original.review,requiresReinspection:true}};
+  const error = workspaceDocument("failed.pdf",{status:"Error"});
+  const report = buildInspectionReport([partial,error],countFingerprints([partial,error]),"");
+  assert.equal(report.summary.issues,1);
+  assert.equal(report.summary.inspectionIssues,2);
+});
