@@ -1,6 +1,8 @@
 import path from "node:path";
 import { realpath, stat } from "node:fs/promises";
 import { atomicWriteFile } from "./atomic-write";
+import { maxWorkspaceDocuments } from "../shared/limits";
+import { isSupportedDocumentPath } from "./document-paths";
 
 const comparable = (value: string) => {
   const normalized = path.resolve(value);
@@ -27,4 +29,11 @@ export async function writeExportSafely(target: string, contents: string, protec
     }
   }
   await atomicWriteFile(target, contents);
+}
+
+export function protectedExportPaths(workspace: string, reportPaths: readonly string[], sourcePaths: unknown): string[] | null {
+  if (!Array.isArray(sourcePaths) || sourcePaths.length > maxWorkspaceDocuments || !sourcePaths.every(isSupportedDocumentPath)) {
+    return null;
+  }
+  return [...new Set([workspace, ...reportPaths, ...sourcePaths])];
 }

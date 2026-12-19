@@ -152,7 +152,7 @@ export default function App() {
 
     try {
       const result = kind === "report"
-        ? await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue))
+        ? await window.docent.exportReport(buildInspectionReport(queue, duplicateFingerprintCounts, filterValue), queue.map(document => document.path))
         : await window.docent.exportCsv(kind === "approved-fields"
           ? buildApprovedFieldsCsv(queue)
           : buildQueueCsv(queue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),

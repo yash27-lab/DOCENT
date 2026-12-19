@@ -21,7 +21,7 @@ const docent = {
   },
   revealDocument: (path: string) => ipcRenderer.invoke("documents:reveal", path),
   openSource: (path: string) => ipcRenderer.invoke("documents:open-source", path),
-  exportReport: (report: InspectionReport) => ipcRenderer.invoke("documents:export-report", report),
+  exportReport: (report: InspectionReport, sourcePaths: string[] = []) => ipcRenderer.invoke("documents:export-report", report, sourcePaths),
   exportCsv: (csv: string, kind: CsvExportKind = "queue", sourcePaths: string[] = [], approvedSources: ApprovedSource[] = []) => ipcRenderer.invoke("documents:export-csv", csv, kind, sourcePaths, approvedSources),
   loadWorkspace: () => ipcRenderer.invoke("workspace:load"),
   saveWorkspace: (state: WorkspaceState) => ipcRenderer.invoke("workspace:save", state)
