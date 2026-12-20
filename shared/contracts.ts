@@ -144,7 +144,7 @@ export interface DocentMetadata {
   platform: string;
 }
 
-export type ExportScope = "queue" | "shown";
+export type ExportScope = "queue" | "shown" | "selected";
 
 export type CsvExportKind = "queue" | "approved-fields";
 

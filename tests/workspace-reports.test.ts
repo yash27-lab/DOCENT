@@ -121,3 +121,11 @@ test("queue reports disclose retained review history without duplicating prior v
   assert.match(csv,/Retained review events,Older review events omitted,Last review activity/);
   assert.ok(!csv.includes("99.00"));
 });
+
+test("single-file export uses only the actual visible selection", () => {
+  const first = workspaceDocument("one.pdf");
+  const second = invoiceFixture("two.pdf");
+  assert.deepEqual(documentsForExport([first,second],[first,second],"selected",second.id),[second]);
+  assert.deepEqual(documentsForExport([first,second],[first],"selected",second.id),[]);
+  assert.deepEqual(documentsForExport([first,second],[first],"selected",null),[]);
+});

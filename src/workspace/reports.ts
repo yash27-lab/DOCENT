@@ -99,7 +99,8 @@ export function buildApprovedFieldsCsv(queue: readonly WorkspaceDocument[]) {
   return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;
 }
 
-export function documentsForExport(queue: readonly WorkspaceDocument[], shown: readonly WorkspaceDocument[], scope: ExportScope) {
+export function documentsForExport(queue: readonly WorkspaceDocument[], shown: readonly WorkspaceDocument[], scope: ExportScope, selectedId: string | null = null) {
+  if (scope === "selected") return shown.filter(document=>document.id === selectedId);
   return scope === "shown" ? shown : queue;
 }
 

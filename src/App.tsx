@@ -67,7 +67,9 @@ export default function App() {
   );
   const filteredQueue = useMemo(() => reviewDocuments(matchedQueue, reviewFilter, sortOrder), [matchedQueue, reviewFilter, sortOrder]);
   const reviewFilterCounts = useMemo(() => countReviewFilters(matchedQueue), [matchedQueue]);
-  const exportQueue = documentsForExport(queue, filteredQueue, exportScope);
+  const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
+  const exportQueue = useMemo(() => documentsForExport(queue, filteredQueue, exportScope, selectedDocument?.id ?? null),
+    [queue, filteredQueue, exportScope, selectedDocument?.id]);
   const approvedExportCount = useMemo(() => approvedFieldDocuments(exportQueue).length, [exportQueue]);
 
   useEffect(() => {
@@ -316,7 +318,6 @@ export default function App() {
     }
   }
 
-  const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
   const nextReview = nextReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const previousReview = previousReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
@@ -379,6 +380,7 @@ export default function App() {
                     onChange={event => setExportScope(event.target.value as ExportScope)}>
                     <option value="queue">Whole queue ({queue.length})</option>
                     <option value="shown">Shown files ({filteredQueue.length})</option>
+                    <option value="selected">Selected file ({selectedDocument ? 1 : 0})</option>
                   </select>
                 </label>
                 <p>The approved-fields CSV includes only approved records in this selection.</p>
