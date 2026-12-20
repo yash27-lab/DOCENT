@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { highlightPreview, sourcePreviewQuery } from "../src/workspace/preview-search";
+import { highlightPreview, sourcePreviewQuery, wrapPreviewMatch } from "../src/workspace/preview-search";
 import { describePreviewCoverage } from "../src/workspace/preview-coverage";
 import { workspaceDocument } from "./fixtures/workspace";
 
@@ -26,4 +26,10 @@ test("source preview jump is offered only when the actual read value is present"
   const doc = workspaceDocument("sample.pdf",{previewText:"Invoice total 123.45"});
   assert.equal(sourcePreviewQuery(doc,"123.45"),"123.45");
   assert.equal(sourcePreviewQuery(doc,"edited value"),null);
+});
+
+test("preview match navigation wraps consistently in either direction", () => {
+  assert.equal(wrapPreviewMatch(0,-1,5),4);
+  assert.equal(wrapPreviewMatch(4,1,5),0);
+  assert.equal(wrapPreviewMatch(0,1,0),0);
 });

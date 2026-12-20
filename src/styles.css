@@ -329,3 +329,8 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .history-list time, .history-list small { color: var(--muted); font-size: 0.77rem; }
 .field-overview { display: flex; flex-wrap: wrap; gap: 7px 14px; padding: 7px 0; font-size: 0.79rem; color: var(--muted); }
 .field-filter { max-width: 250px; margin: 8px 0; }
+
+.match-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.match-navigation p { margin-right: auto; }
+.match-navigation .utility-button { padding: 5px 8px; font-size: 0.76rem; }
+.text-preview mark[data-current="true"] { background: #ebc058; color: #17242c; outline: 1px solid #996a18; }

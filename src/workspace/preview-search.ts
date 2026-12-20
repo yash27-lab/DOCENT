@@ -26,3 +26,7 @@ export function sourcePreviewQuery(document: WorkspaceDocument, sourceValue: str
   if (!query) return null;
   return highlightPreview(document.previewText,query).count || highlightPreview(document.ocr.textPreview,query).count ? query : null;
 }
+
+export function wrapPreviewMatch(index: number, direction: 1 | -1, count: number): number {
+  return count > 0 ? (index + direction + count) % count : 0;
+}
