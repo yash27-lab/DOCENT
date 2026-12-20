@@ -95,10 +95,12 @@ export function applyReinspection(
   });
 }
 
-export function markUnverifiedSources(queue: readonly WorkspaceDocument[], problems: readonly SourceProblem[]): WorkspaceDocument[] {
+export function markUnverifiedSources(queue: readonly WorkspaceDocument[], problems: readonly SourceProblem[], at = new Date().toISOString()): WorkspaceDocument[] {
   const paths = new Set(problems.map(item => item.path));
-  return queue.map(document => paths.has(document.path) ? {
-    ...document, review: { ...document.review, status: "Needs review", reviewedAt: null,
-      recheckReason: "Source check failed", requiresReinspection: true }
+  return queue.map(document => paths.has(document.path) && !document.review.requiresReinspection ? {
+    ...document, review: appendReviewActivity({ ...document.review, status: "Needs review", reviewedAt: null,
+      recheckReason: "Source check failed", requiresReinspection: true }, {
+        kind:"recheck", at, sourceSha256:activityFingerprint(document.sha256), reason:"Source check failed"
+      })
   } : document);
 }

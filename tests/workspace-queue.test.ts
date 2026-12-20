@@ -102,3 +102,12 @@ test("reinspection retains earlier decisions when a changed source reopens revie
   assert.equal(refreshed.review.activity?.[1].kind,"recheck");
   assert.equal(refreshed.review.activity?.[1].sourceSha256,"b".repeat(64));
 });
+
+test("failed source checks record one reopening event rather than duplicate warnings", () => {
+  const doc = invoiceFixture();
+  const problem = {path:doc.path,reason:"Changed" as const};
+  const blocked = markUnverifiedSources([doc],[problem],"2026-12-20T00:01:00Z")[0];
+  assert.equal(blocked.review.activity?.length,1);
+  assert.equal(blocked.review.activity?.[0].kind,"recheck");
+  assert.equal(markUnverifiedSources([blocked],[problem],"2026-12-20T00:02:00Z")[0],blocked);
+});

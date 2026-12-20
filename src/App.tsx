@@ -167,7 +167,8 @@ export default function App() {
           : buildQueueCsv(exportQueue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
           kind === "approved-fields" ? approvedFieldDocuments(exportQueue).map(({path, sha256}) => ({path, sha256})) : []);
       if (result.sourceProblems?.length) {
-        setQueue(current => markUnverifiedSources(current, result.sourceProblems!));
+        const checkedAt = new Date().toISOString();
+        setQueue(current => markUnverifiedSources(current, result.sourceProblems!, checkedAt));
         setReviewFilter("Needs review");
         setAttentionFilter("All files");
         setFilterValue("");
