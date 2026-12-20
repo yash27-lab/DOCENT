@@ -1,18 +1,19 @@
 import { useState, useId, useRef } from "react";
 import type { FieldCorrection, WorkspaceDocument } from "../../shared/contracts";
-import type { ExtractionField } from "../../electron/extraction-templates";
+import { checkManualFieldFormat, type ExtractionField } from "../../electron/extraction-templates";
 import { activeCorrections, canEditFields } from "../../shared/field-review";
 import { maxCorrectionLength } from "../../shared/limits";
 
 interface FieldRowProps {
   field: ExtractionField;
+  templateName: string | null;
   correction?: FieldCorrection;
   canEdit: boolean;
   onCorrection: (value: string | null) => void;
   onEditingChange: (open: boolean) => void;
 }
 
-function FieldRow({ field, correction, canEdit, onCorrection, onEditingChange }: FieldRowProps) {
+function FieldRow({ field, templateName, correction, canEdit, onCorrection, onEditingChange }: FieldRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const editorId = useId();
@@ -23,6 +24,8 @@ function FieldRow({ field, correction, canEdit, onCorrection, onEditingChange }:
     window.requestAnimationFrame(() => editButton.current?.focus());
   }
   const currentValue = correction?.value ?? field.value;
+  const manualFormat = correction ? checkManualFieldFormat(templateName,field.key,correction.value) : "Not checked";
+  const draftFormat = editing ? checkManualFieldFormat(templateName,field.key,draft) : "Not checked";
   return (
     <div>
       <dt>{field.label}</dt>
@@ -35,7 +38,9 @@ function FieldRow({ field, correction, canEdit, onCorrection, onEditingChange }:
           <>
             <small>Edited value</small>
             <strong className="manual-value">{correction.value || "(blank)"}</strong>
-            <small className="field-help">Entered by reviewer · Not format checked</small>
+            <small className={manualFormat === "Suspect" ? "warning-text" : "field-help"}>
+              Entered by reviewer · {manualFormat === "Valid" ? "Format matches" : manualFormat === "Suspect" ? "Check manual format" : "Not format checked"}
+            </small>
           </>
         )}
         {!editing ? (
@@ -61,6 +66,8 @@ function FieldRow({ field, correction, canEdit, onCorrection, onEditingChange }:
             <label htmlFor={editorId}>Value to use for {field.label}</label>
             <textarea id={editorId} rows={2} maxLength={maxCorrectionLength} value={draft}
               disabled={!canEdit} autoFocus onChange={(event) => setDraft(event.target.value)} />
+            {draftFormat === "Suspect" && <small className="warning-text">The entered value does not match this field's format.</small>}
+            {draftFormat === "Valid" && <small>Format matches. Check the actual value against the source.</small>}
             <div className="field-actions">
               <button className="utility-button" type="submit" disabled={!canEdit || draft === currentValue}>Save value</button>
               <button className="utility-button" type="button" onClick={closeEditor}>Cancel</button>
@@ -88,11 +95,11 @@ export function FieldReview({ document, busy, onCorrection, onDraftChange }: {
       {!extraction.fields.length ? <p>No form fields were extracted.</p> : (
         <>
           {extraction.template && <p>{extraction.template} · Compare values with the original file.</p>}
-          <p>Edits are saved separately. Format and identifier checks apply to the extracted text, not manual values.</p>
+          <p>Edits are saved separately. Known format rules check entered values, not their accuracy. Identifier scanning covers extracted text only.</p>
           <dl className="field-list">
             {extraction.fields.map((field) => (
               <FieldRow key={JSON.stringify([document.sha256, extraction.template, field.key, field.value, field.status])}
-                field={field} correction={corrections.get(field.key)} canEdit={canEdit && (editingKey === null || editingKey === field.key)}
+                field={field} templateName={extraction.template} correction={corrections.get(field.key)} canEdit={canEdit && (editingKey === null || editingKey === field.key)}
                 onEditingChange={(open) => {
                   setEditingKey(open ? field.key : null);
                   onDraftChange(open);
