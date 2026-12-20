@@ -88,7 +88,7 @@ export default function App() {
   }, [workspaceReady, fieldDraftOpen]);
 
   function stageFiles(inspected: PickedDocument[]) {
-    const result = mergeInspectedDocuments(queueRef.current, inspected);
+    const result = mergeInspectedDocuments(queueRef.current, inspected, new Date().toISOString());
     setQueue(result.queue);
     if (result.selectedId !== null) {
       setSelectedDocumentId(result.selectedId);
@@ -141,7 +141,8 @@ export default function App() {
     try {
       const inspected = await inspect(paths);
       if (!inspected) return;
-      if (inspected.documents.length) setQueue((current) => applyReinspection(current, inspected.documents));
+      const inspectedAt = new Date().toISOString();
+      if (inspected.documents.length) setQueue((current) => applyReinspection(current, inspected.documents, inspectedAt));
       setStatusMessage([describeReinspection(inspected.requested, inspected.documents),
         inspected.error ? `Inspection stopped: ${inspected.error}` : "",
         inspected.stopped ? "Stopped after the current group." : ""].filter(Boolean).join(" "));
