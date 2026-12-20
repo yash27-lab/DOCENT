@@ -3,6 +3,7 @@ import { truncateText } from "../shared/text";
 import { maxCorrectionLength, maxReviewNotesLength, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
 import type { FieldCorrection, ReviewReason, ReviewRecord, ReviewStatus, WorkspaceDocument, WorkspaceState } from "../shared/contracts";
 import { hasFingerprint, matchesFieldSource } from "../shared/field-review";
+import { restoreActivity } from "../shared/review-activity";
 import type { DocumentAnalysis, DocumentMetadata, PiiScan, StructuredExtraction } from "./document-intelligence";
 import { sanitizeOcrResult } from "./local-ocr";
 import { createEmptyPiiScan, riskFromFindings, type PiiCategory } from "./pii-detection";
@@ -98,6 +99,7 @@ function readCorrections(document: WorkspaceDocument, input: unknown) {
 function restoreReview(document: WorkspaceDocument, input: unknown): ReviewRecord {
   let review = document.review;
   if (isRecord(input)) {
+    if (Array.isArray(input.activity)) review = {...review, activity:restoreActivity(input.activity)};
     if (input.recheckReason && review.status === "Needs review" && reviewReasons.has(input.recheckReason as ReviewReason)) {
       review = { ...review, recheckReason: input.recheckReason as ReviewReason };
     }

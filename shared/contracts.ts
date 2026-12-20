@@ -15,6 +15,12 @@ export type FieldCorrection = {
   correctedAt: string;
 };
 
+export type ReviewActivity = { at: string; sourceSha256: string | null } & (
+  | { kind: "decision"; from: ReviewStatus; to: ReviewStatus }
+  | { kind: "field"; fieldKey: string; action: "edited" | "restored" }
+  | { kind: "recheck"; reason: ReviewReason | "Source rechecked" }
+);
+
 export type ReviewRecord = {
   status: ReviewStatus;
   notes: string;
@@ -22,6 +28,7 @@ export type ReviewRecord = {
   corrections?: FieldCorrection[];
   recheckReason?: ReviewReason;
   requiresReinspection?: boolean;
+  activity?: ReviewActivity[];
 };
 
 export type DocumentInspection = {
