@@ -3,7 +3,8 @@ import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
   ReviewStatus,
-  ExportScope
+  ExportScope,
+  WorkspaceDocument
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
@@ -18,7 +19,7 @@ import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace
 import { useWorkspace } from "./workspace/useWorkspace";
 import { useCloseProtection } from "./workspace/useCloseProtection";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
-import { isSearchShortcut } from "./workspace/navigation";
+import { isSearchShortcut, nearbySelection } from "./workspace/navigation";
 import { closeMenu, useDismissableMenu } from "./workspace/useDismissableMenu";
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -206,13 +207,21 @@ export default function App() {
     }
   }
 
+  function keepNearbySelection(nextQueue: WorkspaceDocument[], oldId: string) {
+    const matching = matchingDocuments(nextQueue, filterValue, attentionFilter, countFingerprints(nextQueue));
+    const nextVisible = reviewDocuments(matching, reviewFilter, sortOrder);
+    setSelectedDocumentId(nearbySelection(filteredQueue.map(item=>item.id), nextVisible.map(item=>item.id), oldId));
+  }
+
   function handleRemoveSelected() {
     if (!selectedDocument || !canInspect) {
       return;
     }
 
     const removedName = selectedDocument.name;
-    setQueue((current) => current.filter((item) => item.id !== selectedDocument.id));
+    const nextQueue = queue.filter(item => item.id !== selectedDocument.id);
+    setQueue(nextQueue);
+    keepNearbySelection(nextQueue,selectedDocument.id);
     setStatusMessage(`Removed ${removedName} from the queue.`);
     window.requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>(".queue-row[aria-current]") ?? document.getElementById("queue-title");
