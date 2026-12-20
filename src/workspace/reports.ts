@@ -1,6 +1,7 @@
 import type { ExportScope, InspectionReport, ReportContext, WorkspaceDocument } from "../../shared/contracts";
 import { countFingerprint, summarizeQueue } from "./summary";
 import { activeCorrections, hasFingerprint, projectFieldValues } from "../../shared/field-review";
+import { lastReviewActivityAt } from "../../shared/review-activity";
 
 export function escapeCsvValue(value: string | number | null) {
   let text = value === null ? "" : String(value);
@@ -29,7 +30,10 @@ export function buildQueueCsv(queue: readonly WorkspaceDocument[], fingerprintCo
     "Duplicate",
     "SHA-256",
     "Path",
-    "Edited fields"
+    "Edited fields",
+    "Retained review events",
+    "Older review events omitted",
+    "Last review activity"
   ];
 
   const rows = queue.map((item) => [
@@ -50,7 +54,10 @@ export function buildQueueCsv(queue: readonly WorkspaceDocument[], fingerprintCo
     (countFingerprint(item, fingerprintCounts)) > 1 ? "Yes" : "No",
     item.sha256,
     item.path,
-    activeCorrections(item).length
+    activeCorrections(item).length,
+    item.review.activity?.length ?? 0,
+    item.review.activityOmitted ?? 0,
+    lastReviewActivityAt(item.review)
   ]);
 
   return `${[header, ...rows].map((row) => row.map(escapeCsvValue).join(",")).join("\n")}\n`;

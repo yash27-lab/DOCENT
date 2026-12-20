@@ -18,7 +18,8 @@ export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints
   const summary = {
     documentsSelected: queue.length, parsedLocally: 0, ocrCompleted: 0, ocrPartial: 0, classified: 0, metadataOnly: 0,
     issues: 0, inspectionIssues: 0, restricted: 0, duplicates: 0, totalPages: 0, pendingReview: 0, approved: 0,
-    needsReview: 0, rejected: 0, documentsWithPii: 0, highPiiRisk: 0, documentsWithEdits: 0, correctedFields: 0
+    needsReview: 0, rejected: 0, documentsWithPii: 0, highPiiRisk: 0, documentsWithEdits: 0, correctedFields: 0,
+    documentsWithHistory: 0, retainedReviewEvents: 0, omittedReviewEvents: 0
   };
   for (const document of queue) {
     const { status, analysis, ocr, review, pii } = document;
@@ -41,6 +42,10 @@ export function summarizeQueue(queue: readonly WorkspaceDocument[], fingerprints
     const edits = activeCorrections(document).length;
     if (edits > 0) summary.documentsWithEdits++;
     summary.correctedFields += edits;
+    const events = review.activity?.length ?? 0;
+    if (events) summary.documentsWithHistory++;
+    summary.retainedReviewEvents += events;
+    summary.omittedReviewEvents = Math.min(Number.MAX_SAFE_INTEGER, summary.omittedReviewEvents + (review.activityOmitted ?? 0));
   }
   return summary;
 }

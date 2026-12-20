@@ -119,6 +119,9 @@ export type InspectionReport = {
     highPiiRisk?: number;
     documentsWithEdits?: number;
     correctedFields?: number;
+    documentsWithHistory?: number;
+    retainedReviewEvents?: number;
+    omittedReviewEvents?: number;
   };
   documents: Array<
     WorkspaceDocument & {

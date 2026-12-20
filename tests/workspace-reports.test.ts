@@ -41,8 +41,9 @@ test("reports distinguish picked values from source validation and count actual 
   assert.equal(report.summary.documentsWithEdits, 1);
   assert.equal(report.summary.correctedFields, 1);
   const lines = buildQueueCsv([file], countFingerprints([file])).trimEnd().split("\n");
-  assert.equal(lines[0].split(",").at(-1), "Edited fields");
-  assert.equal(lines[1].split(",").at(-1), "1");
+  const editedColumn = lines[0].split(",").indexOf("Edited fields");
+  assert.ok(editedColumn >= 0);
+  assert.equal(lines[1].split(",")[editedColumn], "1");
 });
 
 test("approved-field export excludes pending and stale records and labels manual values", () => {
@@ -107,4 +108,16 @@ test("report context records whether filters and ordering were actually applied"
   assert.equal(report.context?.totalQueueDocuments,2);
   assert.equal(report.documents[0].duplicateCount,2);
   assert.equal(reportContext("queue",2,view).appliedView,null);
+});
+
+test("queue reports disclose retained review history without duplicating prior values", () => {
+  const first = setFieldCorrection(invoiceFixture(),"total","99.00","2026-12-20T00:00:00Z");
+  const second = changeReviewStatus(first,"Approved","2026-12-20T00:01:00Z");
+  const report = buildInspectionReport([second],countFingerprints([second]),"");
+  assert.equal(report.summary.retainedReviewEvents,2);
+  assert.equal(report.summary.documentsWithHistory,1);
+  assert.equal(report.documents[0].review.activity?.length,2);
+  const csv = buildQueueCsv([second],countFingerprints([second]));
+  assert.match(csv,/Retained review events,Older review events omitted,Last review activity/);
+  assert.ok(!csv.includes("99.00"));
 });

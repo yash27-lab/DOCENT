@@ -54,3 +54,7 @@ export function activityLabel(event: ReviewActivity, labels: ReadonlyMap<string,
   }
   return event.reason === "Source rechecked" ? "Source checked again" : event.reason;
 }
+
+export function lastReviewActivityAt(review: ReviewRecord): string | null {
+  return review.activity?.at(-1)?.at ?? review.reviewedAt ?? null;
+}
