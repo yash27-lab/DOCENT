@@ -7,7 +7,7 @@ import type {
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
-import { extractDroppedPaths, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
+import { extractDroppedPaths, describeIntakeOutcome, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
 import { countReviewFilters, matchingDocuments, nextReviewDocument, previousReviewDocument, reviewDocuments } from "./workspace/query";
@@ -110,11 +110,7 @@ export default function App() {
   function finishIntake(result: InspectionBatchResult<PickedDocument>, plan?: IntakePlan) {
     const messages = [
       result.documents.length ? stageFiles(result.documents) : "",
-      !result.documents.length && result.requested > 0 && !result.error && !result.stopped ? "No supported documents returned." : "",
-      result.error ? `Inspection stopped: ${result.error}` : "",
-      result.stopped ? `Stopped. ${Math.max(0,result.requested - result.documents.length)} files not returned.` : "",
-      plan?.unsupported ? `${plan.unsupported} unsupported files skipped.` : "",
-      plan?.overCapacity ? `${plan.overCapacity} files skipped because the queue is full.` : ""
+      ...describeIntakeOutcome(result,plan)
     ];
     setStatusMessage(messages.filter(Boolean).join(" "));
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeReinspection, extractDroppedPaths, inspectInBatches, inspectPickedPaths, offsetProgress, planIntakePaths } from "../src/workspace/intake";
+import { describeIntakeOutcome, describeReinspection, extractDroppedPaths, inspectInBatches, inspectPickedPaths, offsetProgress, planIntakePaths } from "../src/workspace/intake";
 
 test("inspects a large queue in order without crossing the IPC batch limit", async () => {
   const files = Array.from({ length: 53 }, (_, index) => `/fixtures/example-${index}.pdf`);
@@ -80,4 +80,12 @@ test("one invalid dropped item cannot discard valid local files", () => {
     if (value==="invalid") throw new Error("No native file");
     return value;
   }),["/fixtures/a.pdf","/fixtures/b.pdf"]);
+});
+
+test("intake messages account for partial results and failures even when some files did return", () => {
+  const messages = describeIntakeOutcome({documents:[{status:"Parsed locally"},{status:"Error"}],requested:4,error:"disconnected",stopped:false},
+    {paths:[],unsupported:1,overCapacity:2});
+  assert.deepEqual(messages,["Inspection stopped: disconnected","2 files were not returned.","1 file needs attention.",
+    "1 unsupported file skipped.","2 files skipped because the queue is full."]);
+  assert.deepEqual(describeIntakeOutcome({documents:[],requested:0,error:null,stopped:false}),[]);
 });
