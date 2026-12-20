@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { countReviewFilters, matchingDocuments, nextReviewDocument, parseSearchTerms, previousReviewDocument, visibleDocuments } from "../src/workspace/query";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
+import { changeReviewStatus } from "../src/workspace/review";
 
 test("matches all search terms across the name, extracted text, and review notes", () => {
   const invoice = workspaceDocument("Invoice 2.pdf", {
@@ -96,4 +97,11 @@ test("previous review wraps backward and skips approved rows", () => {
   assert.equal(previousReviewDocument([first,checked,second],first.id),second);
   assert.equal(previousReviewDocument([first,checked,second],second.id),first);
   assert.equal(previousReviewDocument([first,checked,second],null),second);
+});
+
+test("recent review ordering includes field edits and keeps never-reviewed files last", () => {
+  const older = changeReviewStatus(workspaceDocument("older.pdf"),"Approved","2026-12-20T00:00:00Z");
+  const newer = setFieldCorrection(invoiceFixture("newer.pdf"),"total","77","2026-12-20T00:01:00Z");
+  const waiting = workspaceDocument("waiting.pdf");
+  assert.deepEqual(visibleDocuments([older,waiting,newer],"","All","reviewActivity"),[newer,older,waiting]);
 });

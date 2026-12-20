@@ -39,6 +39,7 @@ export function QueueFilters({ search, reviewFilter, sort, attention, reviewCoun
             <option value="size">Largest first</option>
             <option value="pages">Most pages</option>
             <option value="modified">Recently modified</option>
+            <option value="reviewActivity">Recent review activity</option>
           </select>
         </label>
         <label className="sort-shell">
