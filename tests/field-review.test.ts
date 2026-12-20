@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeCorrections, setFieldCorrection } from "../shared/field-review";
+import { activeCorrections, projectFieldValues, setFieldCorrection } from "../shared/field-review";
 import { invoiceFixture } from "./fixtures/workspace";
 
 const now = "2026-12-17T04:40:00.000Z";
@@ -54,4 +54,16 @@ test("field activity distinguishes manual changes and restoring a source without
   const restored = setFieldCorrection(edited,"total",null,"2026-12-20T00:01:00Z");
   assert.deepEqual(restored.review.activity?.map(item=>item.kind==="field"?item.action:null),["edited","restored"]);
   assert.ok(!JSON.stringify(restored.review.activity).includes("57.25"));
+});
+
+test("manual values use the known field format rule while preserving the source result", () => {
+  const original = invoiceFixture();
+  const source = {...original,extraction:{...original.extraction,fields:[{key:"amountDue",label:"Amount due",value:"45.00",confidence:84,status:"Extracted" as const,validation:"Valid" as const}]}};
+  const valid = setFieldCorrection(source,"amountDue","12345.67","2026-12-20T00:00:00Z");
+  const suspect = setFieldCorrection(source,"amountDue","123.456","2026-12-20T00:01:00Z");
+  const blank = setFieldCorrection(source,"amountDue","","2026-12-20T00:02:00Z");
+  assert.equal(projectFieldValues(valid)[0].valueValidation,"Valid");
+  assert.equal(projectFieldValues(suspect)[0].valueValidation,"Suspect");
+  assert.equal(projectFieldValues(suspect)[0].sourceValidation,"Valid");
+  assert.equal(projectFieldValues(blank)[0].valueValidation,"Not checked");
 });

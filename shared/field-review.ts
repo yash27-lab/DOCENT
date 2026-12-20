@@ -2,6 +2,7 @@ import type { FieldCorrection, ReviewedFieldValue, WorkspaceDocument } from "./c
 import { maxCorrectionLength } from "./limits";
 import { truncateText } from "./text";
 import { activityFingerprint, appendReviewActivity } from "./review-activity";
+import { checkManualFieldFormat } from "../electron/extraction-templates";
 
 export function hasFingerprint(document: Pick<WorkspaceDocument, "sha256">): boolean {
   return /^[a-f0-9]{64}$/i.test(document.sha256);
@@ -67,7 +68,7 @@ export function projectFieldValues(document: WorkspaceDocument): ReviewedFieldVa
       fieldKey: field.key, label: field.label, sourceValue: field.value, sourceStatus: field.status,
       sourceValidation: field.validation, value: correction?.value ?? field.value,
       valueSource: correction ? "Manual" : found ? "Extracted" : "Not found",
-      valueValidation: correction || !found ? "Not checked" : field.validation,
+      valueValidation: correction ? checkManualFieldFormat(document.extraction.template, field.key, correction.value) : !found ? "Not checked" : field.validation,
       correctedAt: correction?.correctedAt ?? null
     };
   });
