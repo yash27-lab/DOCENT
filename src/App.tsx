@@ -16,6 +16,7 @@ import { DocumentPane } from "./workspace/DocumentPane";
 import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, reportContext } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
+import { useCloseProtection } from "./workspace/useCloseProtection";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
 import { isSearchShortcut } from "./workspace/navigation";
 import { closeMenu, useDismissableMenu } from "./workspace/useDismissableMenu";
@@ -46,10 +47,11 @@ export default function App() {
     selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder, attentionFilter, setAttentionFilter,
     ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry,
     dirty, saveFailed, saveLabel, saveNow
-  } = useWorkspace(window.docent, fieldDraftOpen);
+  } = useWorkspace(window.docent);
   const [confirmClear, setConfirmClear] = useState(false);
   const { busy: isRunning, progress: inspectionProgress, stopping, stop, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
+  useCloseProtection({dirty, draftOpen:fieldDraftOpen, inspecting:isRunning, exporting:isExporting});
   const [exportScope, setExportScope] = useState<ExportScope>("queue");
   const exporting = useRef(false);
   const exportMenu = useDismissableMenu();

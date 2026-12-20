@@ -408,9 +408,9 @@ async function createWindow() {
   closingWindow.webContents.on("will-prevent-unload", (event) => {
     const choice = dialog.showMessageBoxSync(closingWindow, {
       type: "warning",
-      title: "Unsaved changes",
-      message: "DOCENT has unsaved changes.",
-      detail: "Keep the app open to finish saving or try again. Closing without saving can discard recent edits.",
+      title: "Unfinished work",
+      message: "DOCENT has unfinished work.",
+      detail: "Keep the app open to finish inspections or exports and save recent edits. Closing can discard unfinished results.",
       buttons: ["Keep open", "Close without saving"],
       defaultId: 0,
       cancelId: 0
