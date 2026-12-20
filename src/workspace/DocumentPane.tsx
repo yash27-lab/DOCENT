@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import { TextPreviewPane } from "./TextPreviewPane";
 import { ReviewHistory } from "./ReviewHistory";
+import { CopyControl } from "./CopyControl";
 import { hasReadableText } from "../../shared/text";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewStatuses } from "../../shared/review-options";
 import { canApprove } from "./review";
-import { fieldWarningCount } from "../../shared/field-review";
+import { fieldWarningCount, hasFingerprint } from "../../shared/field-review";
 import { maxReviewNotesLength } from "../../shared/limits";
 import { FieldReview } from "./FieldReview";
 import { canOpenSourceExtension } from "../../shared/document-types";
@@ -78,9 +79,12 @@ function FileFacts({ document, duplicateCount }: { document: WorkspaceDocument; 
       <section className="review-section">
         <h4>File</h4>
         <Facts values={[
-          ["Path", document.path], ["Modified", localDate(document.modifiedAt)], ["SHA-256", document.sha256],
+          ["Path", document.path], ["Modified", localDate(document.modifiedAt)], ["Inspected SHA-256", document.sha256],
           ["Pages", document.pageCount], ["Parser", document.parser], ["Duplicate files", Math.max(0, duplicateCount - 1)]
         ]} />
+        {hasFingerprint(document) && <div className="field-actions">
+          <CopyControl value={document.sha256} label="Copy fingerprint" accessibleLabel="Copy inspected SHA-256 fingerprint" />
+        </div>}
       </section>
       <section className="review-section">
         <h4>Metadata</h4>
