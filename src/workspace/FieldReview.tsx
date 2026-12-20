@@ -4,18 +4,20 @@ import { checkManualFieldFormat, type ExtractionField } from "../../electron/ext
 import { activeCorrections, canEditFields, fieldReviewSummary, fieldKeysForReview, type FieldReviewFilter } from "../../shared/field-review";
 import { maxCorrectionLength } from "../../shared/limits";
 import { sourcePreviewQuery } from "./preview-search";
+import { CopyControl } from "./CopyControl";
 
 interface FieldRowProps {
   field: ExtractionField;
   templateName: string | null;
   correction?: FieldCorrection;
   canEdit: boolean;
+  canCopy: boolean;
   onCorrection: (value: string | null) => void;
   onEditingChange: (open: boolean) => void;
   onFindSource?: () => void;
 }
 
-function FieldRow({ field, templateName, correction, canEdit, onCorrection, onEditingChange, onFindSource }: FieldRowProps) {
+function FieldRow({ field, templateName, correction, canEdit, canCopy, onCorrection, onEditingChange, onFindSource }: FieldRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const editorId = useId();
@@ -51,6 +53,7 @@ function FieldRow({ field, templateName, correction, canEdit, onCorrection, onEd
               ref={editButton} aria-label={`Edit ${field.label}`} onClick={() => { setDraft(currentValue); setEditing(true); onEditingChange(true); }}>
               Edit
             </button>
+            {canCopy && currentValue.trim() && <CopyControl value={currentValue} label="Copy value" accessibleLabel={`Copy chosen ${field.label}`} />}
             {onFindSource && <button className="utility-button" type="button" onClick={onFindSource}>Find in preview</button>}
             {correction && (
               <button className="utility-button" type="button" disabled={!canEdit}
@@ -123,6 +126,7 @@ export function FieldReview({ document, busy, onCorrection, onDraftChange, onFin
             {shownFields.map((field) => (
               <FieldRow key={JSON.stringify([document.sha256, extraction.template, field.key, field.value, field.status])}
                 field={field} templateName={extraction.template} correction={corrections.get(field.key)} canEdit={canEdit && (editingKey === null || editingKey === field.key)}
+                canCopy={!busy && editingKey === null && !document.review.requiresReinspection}
                 onEditingChange={(open) => {
                   setEditingKey(open ? field.key : null);
                   onDraftChange(open);

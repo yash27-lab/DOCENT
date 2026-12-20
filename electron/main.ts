@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell, type WebContents } from "electron";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
 import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
@@ -7,6 +7,7 @@ import { sanitizeWorkspaceState } from "./workspace-codec";
 import { protectedExportPaths, writeExportSafely } from "./export-target";
 import { readApprovedSources, verifyApprovedSources } from "./source-verification";
 import { createWorkspaceStore } from "./workspace-store";
+import { clipboardText } from "./clipboard-text";
 import { runInspectionBatch, inspectionProgressSink } from "./inspection-batch";
 import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
 import { hasReadableText, normalizeDocumentText, truncateText } from "../shared/text";
@@ -477,6 +478,14 @@ ipcMain.handle("app:open-external", async (_event, url: string) => {
   }
 
   await shell.openExternal(url);
+  return true;
+});
+
+ipcMain.handle("app:copy-text", (event, input: unknown) => {
+  if (!BrowserWindow.fromWebContents(event.sender)) return false;
+  const value = clipboardText(input);
+  if (value === null) return false;
+  clipboard.writeText(value);
   return true;
 });
 

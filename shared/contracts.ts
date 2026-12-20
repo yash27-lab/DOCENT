@@ -167,6 +167,7 @@ export interface DocentBridge {
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;
   revealDocument: (path: string) => Promise<boolean>;
   openSource: (path: string) => Promise<boolean>;
+  copyText: (value: string) => Promise<boolean>;
   exportReport: (report: InspectionReport, sourcePaths?: string[]) => Promise<ExportReportResult>;
   exportCsv: (csv: string, kind?: CsvExportKind, sourcePaths?: string[], approvedSources?: ApprovedSource[]) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;

@@ -334,3 +334,5 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .match-navigation p { margin-right: auto; }
 .match-navigation .utility-button { padding: 5px 8px; font-size: 0.76rem; }
 .text-preview mark[data-current="true"] { background: #ebc058; color: #17242c; outline: 1px solid #996a18; }
+.copy-control { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.copy-control small { color: var(--muted); font-size: 0.74rem; }
