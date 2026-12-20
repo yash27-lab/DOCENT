@@ -5,6 +5,7 @@ import { hasReadableText } from "../../shared/text";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewStatuses } from "../../shared/review-options";
 import { canApprove } from "./review";
+import { fieldWarningCount } from "../../shared/field-review";
 import { maxReviewNotesLength } from "../../shared/limits";
 import { FieldReview } from "./FieldReview";
 import { canOpenSourceExtension } from "../../shared/document-types";
@@ -120,6 +121,7 @@ const recheckMessages: Record<ReviewReason, string> = {
 export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraftChange, onReviewStatus, onNotes, onCorrection, onInspect, onOpenSource, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmApproval, setConfirmApproval] = useState(false);
   const removeButton = useRef<HTMLButtonElement>(null);
   if (!document) {
     return (
@@ -130,6 +132,15 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
     );
   }
 
+  const warnings = fieldWarningCount(document);
+  function requestDecision(status: ReviewStatus) {
+    if (status === "Approved" && document!.review.status !== "Approved" && warnings > 0) {
+      setConfirmApproval(true);
+    } else {
+      setConfirmApproval(false);
+      onReviewStatus(status);
+    }
+  }
   return (
     <article className="panel detail-panel" aria-labelledby="detail-title">
       <header className="detail-header">
@@ -171,14 +182,14 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
           <section className="review-section">
             <div className="review-section-heading">
               <h4>Review decision</h4>
-              <button className="utility-button" type="button" disabled={busy || draftOpen} onClick={onInspect}>Inspect this file again</button>
+              <button className="utility-button" type="button" disabled={busy || draftOpen} onClick={() => {setConfirmApproval(false); onInspect();}}>Inspect this file again</button>
             </div>
             {document.note && <p>{document.note}</p>}
             {document.review.recheckReason && <p className="review-reason">{recheckMessages[document.review.recheckReason]}</p>}
             <div className="review-grid">
               <label className="review-field">
                 <span>Status</span>
-                <select value={document.review.status} disabled={busy || draftOpen || document.review.requiresReinspection} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
+                <select value={document.review.status} disabled={busy || draftOpen || document.review.requiresReinspection} onChange={(event) => requestDecision(event.target.value as ReviewStatus)}>
                   {reviewStatuses.map((status) => (
                     <option key={status} disabled={status === "Approved" && !canApprove(document)}>{status}</option>
                   ))}
@@ -189,6 +200,18 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
                 <strong>{localDate(document.review.reviewedAt)}</strong>
               </div>
             </div>
+            {confirmApproval && warnings > 0 && (
+              <div className="review-reason">
+                <p>{warnings} chosen {warnings === 1 ? "field has" : "fields have"} format warnings. Compare the values with the original before approving.</p>
+                <div className="field-actions">
+                  <button className="utility-button" type="button" onClick={()=>setConfirmApproval(false)}>Cancel approval</button>
+                  <button className="utility-button" type="button" disabled={busy || draftOpen || !canApprove(document)} onClick={()=>{
+                    setConfirmApproval(false);
+                    onReviewStatus("Approved");
+                  }}>Approve with warnings</button>
+                </div>
+              </div>
+            )}
             <label className="review-notes">
               <span>Review notes</span>
               <textarea rows={3} maxLength={maxReviewNotesLength} disabled={busy || draftOpen} value={document.review.notes}
@@ -204,7 +227,7 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
             ]} />
           </section>
           <IdentifierFindings document={document} />
-          <FieldReview document={document} busy={busy} onCorrection={onCorrection} onDraftChange={onDraftChange} />
+          <FieldReview document={document} busy={busy} onCorrection={onCorrection} onDraftChange={open=>{ if(open)setConfirmApproval(false);onDraftChange(open); }} />
         </div>
       )}
 

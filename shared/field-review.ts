@@ -73,3 +73,7 @@ export function projectFieldValues(document: WorkspaceDocument): ReviewedFieldVa
     };
   });
 }
+
+export function fieldWarningCount(document: WorkspaceDocument): number {
+  return projectFieldValues(document).filter(field=>field.valueValidation === "Suspect").length;
+}
