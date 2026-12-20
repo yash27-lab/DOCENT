@@ -129,3 +129,11 @@ test("single-file export uses only the actual visible selection", () => {
   assert.deepEqual(documentsForExport([first,second],[first],"selected",second.id),[]);
   assert.deepEqual(documentsForExport([first,second],[first],"selected",null),[]);
 });
+
+test("selected-file report metadata identifies the file without claiming current filters were applied", () => {
+  const view = {search:"invoice",reviewFilter:"All" as const,attentionFilter:"All files" as const,sortOrder:"added" as const};
+  const context = reportContext("selected",10,view,"/fixtures/selected.pdf");
+  assert.equal(context.selectedDocumentId,"/fixtures/selected.pdf");
+  assert.equal(context.appliedView,null);
+  assert.equal(reportContext("queue",10,view,"/fixtures/selected.pdf").selectedDocumentId,undefined);
+});

@@ -542,9 +542,11 @@ ipcMain.handle("documents:export-report", async (event, report: InspectionReport
   if (Buffer.byteLength(contents, "utf8") > maxWorkspaceBytes) return { saved: false, error: "The report exceeds the local export limit." };
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const scope = report.context?.scope;
+  const scopeSuffix = scope === "selected" ? "-selected" : scope === "shown" ? "-filtered" : "";
   const result = await dialog.showSaveDialog(targetWindow, {
     title: "Export inspection report",
-    defaultPath: path.join(app.getPath("documents"), `docent-inspection-report-${timestamp}.json`),
+    defaultPath: path.join(app.getPath("documents"), `docent-inspection-report${scopeSuffix}-${timestamp}.json`),
     filters: [{ name: "JSON", extensions: ["json"] }]
   });
   if (result.canceled || !result.filePath) return { saved: false };

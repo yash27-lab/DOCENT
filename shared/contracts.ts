@@ -91,6 +91,7 @@ export type ReviewedFieldValue = {
 export type ReportContext = {
   scope: ExportScope;
   totalQueueDocuments: number;
+  selectedDocumentId?: string;
   duplicateCountsScope: "queue";
   appliedView: (Pick<WorkspaceView, "reviewFilter" | "attentionFilter" | "sortOrder"> & { search: string | null }) | null;
 };

@@ -106,10 +106,12 @@ export function documentsForExport(queue: readonly WorkspaceDocument[], shown: r
 
 export function reportContext(
   scope: ExportScope, totalQueueDocuments: number,
-  view: Omit<NonNullable<ReportContext["appliedView"]>, "search"> & { search: string }
+  view: Omit<NonNullable<ReportContext["appliedView"]>, "search"> & { search: string },
+  selectedId: string | null = null
 ): ReportContext {
   return {
     scope, totalQueueDocuments, duplicateCountsScope: "queue",
+    ...(scope==="selected" && selectedId ? {selectedDocumentId:selectedId} : {}),
     appliedView: scope === "shown" ? { ...view, search: view.search.trim() || null } : null
   };
 }
