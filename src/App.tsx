@@ -244,10 +244,18 @@ export default function App() {
     setStatusMessage("Queue cleared. The original files were not deleted.");
   }
 
+  function applySelectedReview(change: (document: WorkspaceDocument) => WorkspaceDocument) {
+    if (!selectedDocument) return;
+    const nextQueue = updateDocument(queue, selectedDocument.id, change);
+    if (nextQueue === queue) return;
+    setQueue(nextQueue);
+    keepNearbySelection(nextQueue,selectedDocument.id);
+  }
+
   function handleReviewStatusChange(nextStatus: ReviewStatus) {
     if (!selectedDocument || !canInspect) return;
     const decidedAt = new Date().toISOString();
-    setQueue((current) => updateDocument(current, selectedDocument.id, (document) => changeReviewStatus(document, nextStatus, decidedAt)));
+    applySelectedReview(document => changeReviewStatus(document, nextStatus, decidedAt));
   }
 
   function handleReviewNotesChange(notes: string) {
@@ -258,9 +266,7 @@ export default function App() {
   function handleFieldCorrection(fieldKey: string, value: string | null) {
     if (!selectedDocument || !canOperate) return;
     const correctedAt = new Date().toISOString();
-    setQueue((current) => updateDocument(current, selectedDocument.id, (document) =>
-      setFieldCorrection(document, fieldKey, value, correctedAt)
-    ));
+    applySelectedReview(document => setFieldCorrection(document, fieldKey, value, correctedAt));
   }
 
   function handleQueueDragEnter(event: DragEvent<HTMLElement>) {
