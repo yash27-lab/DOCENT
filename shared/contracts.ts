@@ -15,6 +15,12 @@ export type FieldCorrection = {
   correctedAt: string;
 };
 
+export type ReviewActivity = { at: string; sourceSha256: string | null } & (
+  | { kind: "decision"; from: ReviewStatus; to: ReviewStatus }
+  | { kind: "field"; fieldKey: string; action: "edited" | "restored" }
+  | { kind: "recheck"; reason: ReviewReason | "Source rechecked" }
+);
+
 export type ReviewRecord = {
   status: ReviewStatus;
   notes: string;
@@ -22,6 +28,8 @@ export type ReviewRecord = {
   corrections?: FieldCorrection[];
   recheckReason?: ReviewReason;
   requiresReinspection?: boolean;
+  activity?: ReviewActivity[];
+  activityOmitted?: number;
 };
 
 export type DocumentInspection = {
@@ -83,6 +91,7 @@ export type ReviewedFieldValue = {
 export type ReportContext = {
   scope: ExportScope;
   totalQueueDocuments: number;
+  selectedDocumentId?: string;
   duplicateCountsScope: "queue";
   appliedView: (Pick<WorkspaceView, "reviewFilter" | "attentionFilter" | "sortOrder"> & { search: string | null }) | null;
 };
@@ -111,6 +120,13 @@ export type InspectionReport = {
     highPiiRisk?: number;
     documentsWithEdits?: number;
     correctedFields?: number;
+    documentsWithFormatWarnings?: number;
+    formatWarnings?: number;
+    documentsWithMissingFields?: number;
+    missingFields?: number;
+    documentsWithHistory?: number;
+    retainedReviewEvents?: number;
+    omittedReviewEvents?: number;
   };
   documents: Array<
     WorkspaceDocument & {
@@ -129,7 +145,7 @@ export interface DocentMetadata {
   platform: string;
 }
 
-export type ExportScope = "queue" | "shown";
+export type ExportScope = "queue" | "shown" | "selected";
 
 export type CsvExportKind = "queue" | "approved-fields";
 
@@ -152,6 +168,7 @@ export interface DocentBridge {
   onInspectionProgress: (callback: (progress: InspectionProgress) => void) => () => void;
   revealDocument: (path: string) => Promise<boolean>;
   openSource: (path: string) => Promise<boolean>;
+  copyText: (value: string) => Promise<boolean>;
   exportReport: (report: InspectionReport, sourcePaths?: string[]) => Promise<ExportReportResult>;
   exportCsv: (csv: string, kind?: CsvExportKind, sourcePaths?: string[], approvedSources?: ApprovedSource[]) => Promise<ExportReportResult>;
   loadWorkspace: () => Promise<WorkspaceState | null>;

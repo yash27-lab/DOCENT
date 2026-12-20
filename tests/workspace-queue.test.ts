@@ -15,8 +15,10 @@ test("a refresh keeps an approval only for the same successfully inspected bytes
   const [unchanged] = mergeInspectedDocuments([previous], [inspection(previous.name)]).queue;
   assert.deepEqual(unchanged.review, approval);
 
-  const [changed] = mergeInspectedDocuments([previous], [inspection(previous.name, { sha256: "b".repeat(64) })]).queue;
-  assert.deepEqual(changed.review, { status: "Needs review", notes: approval.notes, reviewedAt: null, recheckReason: "File changed" });
+  const at = "2026-12-20T00:00:00.000Z";
+  const [changed] = mergeInspectedDocuments([previous], [inspection(previous.name, { sha256: "b".repeat(64) })], at).queue;
+  assert.deepEqual(changed.review, { status: "Needs review", notes: approval.notes, reviewedAt: null, recheckReason: "File changed",
+    activity:[{kind:"recheck",reason:"File changed",at,sourceSha256:"b".repeat(64)}] });
 
   const [failed] = applyReinspection([previous], [inspection(previous.name, { status: "Error", sha256: "" })]);
   assert.equal(failed.review.status, "Needs review");
@@ -91,4 +93,21 @@ test("failed source verification requires reinspection before approval or furthe
   assert.equal(refreshed.review.requiresReinspection,undefined);
   assert.equal(refreshed.review.status,"Needs review");
   assert.equal(canEditFields(refreshed),true);
+});
+
+test("reinspection retains earlier decisions when a changed source reopens review", () => {
+  const approved = changeReviewStatus(workspaceDocument("sample.pdf"),"Approved","2026-12-20T00:00:00Z");
+  const refreshed = applyReinspection([approved],[{...approved,sha256:"b".repeat(64)}],"2026-12-20T00:03:00Z")[0];
+  assert.equal(refreshed.review.activity?.[0].kind,"decision");
+  assert.equal(refreshed.review.activity?.[1].kind,"recheck");
+  assert.equal(refreshed.review.activity?.[1].sourceSha256,"b".repeat(64));
+});
+
+test("failed source checks record one reopening event rather than duplicate warnings", () => {
+  const doc = invoiceFixture();
+  const problem = {path:doc.path,reason:"Changed" as const};
+  const blocked = markUnverifiedSources([doc],[problem],"2026-12-20T00:01:00Z")[0];
+  assert.equal(blocked.review.activity?.length,1);
+  assert.equal(blocked.review.activity?.[0].kind,"recheck");
+  assert.equal(markUnverifiedSources([blocked],[problem],"2026-12-20T00:02:00Z")[0],blocked);
 });

@@ -3,11 +3,12 @@ import type {
   DocumentInspection as PickedDocument,
   InspectionProgress,
   ReviewStatus,
-  ExportScope
+  ExportScope,
+  WorkspaceDocument
 } from "../shared/contracts";
 import { maxWorkspaceDocuments } from "../shared/limits";
 import { setFieldCorrection } from "../shared/field-review";
-import { extractDroppedPaths, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
+import { extractDroppedPaths, describeIntakeOutcome, describeReinspection, planIntakePaths, type IntakePlan, type InspectionBatchResult } from "./workspace/intake";
 import { useInspection } from "./workspace/useInspection";
 import { applyReinspection, markUnverifiedSources, mergeInspectedDocuments } from "./workspace/queue";
 import { countReviewFilters, matchingDocuments, nextReviewDocument, previousReviewDocument, reviewDocuments } from "./workspace/query";
@@ -16,8 +17,9 @@ import { DocumentPane } from "./workspace/DocumentPane";
 import { approvedFieldDocuments, buildApprovedFieldsCsv, buildInspectionReport, buildQueueCsv, documentsForExport, reportContext } from "./workspace/reports";
 import { countFingerprint, countFingerprints, summarizeQueue } from "./workspace/summary";
 import { useWorkspace } from "./workspace/useWorkspace";
+import { useCloseProtection } from "./workspace/useCloseProtection";
 import { changeReviewNotes, changeReviewStatus, updateDocument } from "./workspace/review";
-import { isSearchShortcut } from "./workspace/navigation";
+import { isSearchShortcut, nearbySelection } from "./workspace/navigation";
 import { closeMenu, useDismissableMenu } from "./workspace/useDismissableMenu";
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -46,10 +48,11 @@ export default function App() {
     selectedDocumentId, setSelectedDocumentId, reviewFilter, setReviewFilter, sortOrder, setSortOrder, attentionFilter, setAttentionFilter,
     ready: workspaceReady, loading: workspaceLoading, issue: workspaceIssue, retry,
     dirty, saveFailed, saveLabel, saveNow
-  } = useWorkspace(window.docent, fieldDraftOpen);
+  } = useWorkspace(window.docent);
   const [confirmClear, setConfirmClear] = useState(false);
   const { busy: isRunning, progress: inspectionProgress, stopping, stop, pick, inspect } = useInspection(window.docent);
   const [isExporting, setIsExporting] = useState(false);
+  useCloseProtection({dirty, draftOpen:fieldDraftOpen, inspecting:isRunning, exporting:isExporting});
   const [exportScope, setExportScope] = useState<ExportScope>("queue");
   const exporting = useRef(false);
   const exportMenu = useDismissableMenu();
@@ -67,7 +70,9 @@ export default function App() {
   );
   const filteredQueue = useMemo(() => reviewDocuments(matchedQueue, reviewFilter, sortOrder), [matchedQueue, reviewFilter, sortOrder]);
   const reviewFilterCounts = useMemo(() => countReviewFilters(matchedQueue), [matchedQueue]);
-  const exportQueue = documentsForExport(queue, filteredQueue, exportScope);
+  const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
+  const exportQueue = useMemo(() => documentsForExport(queue, filteredQueue, exportScope, selectedDocument?.id ?? null),
+    [queue, filteredQueue, exportScope, selectedDocument?.id]);
   const approvedExportCount = useMemo(() => approvedFieldDocuments(exportQueue).length, [exportQueue]);
 
   useEffect(() => {
@@ -88,7 +93,7 @@ export default function App() {
   }, [workspaceReady, fieldDraftOpen]);
 
   function stageFiles(inspected: PickedDocument[]) {
-    const result = mergeInspectedDocuments(queueRef.current, inspected);
+    const result = mergeInspectedDocuments(queueRef.current, inspected, new Date().toISOString());
     setQueue(result.queue);
     if (result.selectedId !== null) {
       setSelectedDocumentId(result.selectedId);
@@ -106,11 +111,7 @@ export default function App() {
   function finishIntake(result: InspectionBatchResult<PickedDocument>, plan?: IntakePlan) {
     const messages = [
       result.documents.length ? stageFiles(result.documents) : "",
-      !result.documents.length && result.requested > 0 && !result.error && !result.stopped ? "No supported documents returned." : "",
-      result.error ? `Inspection stopped: ${result.error}` : "",
-      result.stopped ? `Stopped. ${Math.max(0,result.requested - result.documents.length)} files not returned.` : "",
-      plan?.unsupported ? `${plan.unsupported} unsupported files skipped.` : "",
-      plan?.overCapacity ? `${plan.overCapacity} files skipped because the queue is full.` : ""
+      ...describeIntakeOutcome(result,plan)
     ];
     setStatusMessage(messages.filter(Boolean).join(" "));
   }
@@ -141,7 +142,8 @@ export default function App() {
     try {
       const inspected = await inspect(paths);
       if (!inspected) return;
-      if (inspected.documents.length) setQueue((current) => applyReinspection(current, inspected.documents));
+      const inspectedAt = new Date().toISOString();
+      if (inspected.documents.length) setQueue((current) => applyReinspection(current, inspected.documents, inspectedAt));
       setStatusMessage([describeReinspection(inspected.requested, inspected.documents),
         inspected.error ? `Inspection stopped: ${inspected.error}` : "",
         inspected.stopped ? "Stopped after the current group." : ""].filter(Boolean).join(" "));
@@ -160,13 +162,14 @@ export default function App() {
     try {
       const result = kind === "report"
         ? await window.docent.exportReport(buildInspectionReport(exportQueue, duplicateFingerprintCounts, exportScope === "shown" ? filterValue : "",
-          reportContext(exportScope, queue.length, { search: filterValue, reviewFilter, attentionFilter, sortOrder })), queue.map(document => document.path))
+          reportContext(exportScope, queue.length, { search: filterValue, reviewFilter, attentionFilter, sortOrder }, selectedDocument?.id ?? null)), queue.map(document => document.path))
         : await window.docent.exportCsv(kind === "approved-fields"
           ? buildApprovedFieldsCsv(exportQueue)
           : buildQueueCsv(exportQueue, duplicateFingerprintCounts), kind, queue.map((document) => document.path),
           kind === "approved-fields" ? approvedFieldDocuments(exportQueue).map(({path, sha256}) => ({path, sha256})) : []);
       if (result.sourceProblems?.length) {
-        setQueue(current => markUnverifiedSources(current, result.sourceProblems!));
+        const checkedAt = new Date().toISOString();
+        setQueue(current => markUnverifiedSources(current, result.sourceProblems!, checkedAt));
         setReviewFilter("Needs review");
         setAttentionFilter("All files");
         setFilterValue("");
@@ -204,13 +207,21 @@ export default function App() {
     }
   }
 
+  function keepNearbySelection(nextQueue: WorkspaceDocument[], oldId: string) {
+    const matching = matchingDocuments(nextQueue, filterValue, attentionFilter, countFingerprints(nextQueue));
+    const nextVisible = reviewDocuments(matching, reviewFilter, sortOrder);
+    setSelectedDocumentId(nearbySelection(filteredQueue.map(item=>item.id), nextVisible.map(item=>item.id), oldId));
+  }
+
   function handleRemoveSelected() {
     if (!selectedDocument || !canInspect) {
       return;
     }
 
     const removedName = selectedDocument.name;
-    setQueue((current) => current.filter((item) => item.id !== selectedDocument.id));
+    const nextQueue = queue.filter(item => item.id !== selectedDocument.id);
+    setQueue(nextQueue);
+    keepNearbySelection(nextQueue,selectedDocument.id);
     setStatusMessage(`Removed ${removedName} from the queue.`);
     window.requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>(".queue-row[aria-current]") ?? document.getElementById("queue-title");
@@ -233,10 +244,18 @@ export default function App() {
     setStatusMessage("Queue cleared. The original files were not deleted.");
   }
 
+  function applySelectedReview(change: (document: WorkspaceDocument) => WorkspaceDocument) {
+    if (!selectedDocument) return;
+    const nextQueue = updateDocument(queue, selectedDocument.id, change);
+    if (nextQueue === queue) return;
+    setQueue(nextQueue);
+    keepNearbySelection(nextQueue,selectedDocument.id);
+  }
+
   function handleReviewStatusChange(nextStatus: ReviewStatus) {
     if (!selectedDocument || !canInspect) return;
     const decidedAt = new Date().toISOString();
-    setQueue((current) => updateDocument(current, selectedDocument.id, (document) => changeReviewStatus(document, nextStatus, decidedAt)));
+    applySelectedReview(document => changeReviewStatus(document, nextStatus, decidedAt));
   }
 
   function handleReviewNotesChange(notes: string) {
@@ -247,9 +266,7 @@ export default function App() {
   function handleFieldCorrection(fieldKey: string, value: string | null) {
     if (!selectedDocument || !canOperate) return;
     const correctedAt = new Date().toISOString();
-    setQueue((current) => updateDocument(current, selectedDocument.id, (document) =>
-      setFieldCorrection(document, fieldKey, value, correctedAt)
-    ));
+    applySelectedReview(document => setFieldCorrection(document, fieldKey, value, correctedAt));
   }
 
   function handleQueueDragEnter(event: DragEvent<HTMLElement>) {
@@ -314,7 +331,6 @@ export default function App() {
     }
   }
 
-  const selectedDocument = filteredQueue.find((item) => item.id === selectedDocumentId) ?? filteredQueue[0] ?? null;
   const nextReview = nextReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const previousReview = previousReviewDocument(filteredQueue, selectedDocument?.id ?? null);
   const selectedDuplicateCount = selectedDocument ? countFingerprint(selectedDocument, duplicateFingerprintCounts) : 0;
@@ -377,6 +393,7 @@ export default function App() {
                     onChange={event => setExportScope(event.target.value as ExportScope)}>
                     <option value="queue">Whole queue ({queue.length})</option>
                     <option value="shown">Shown files ({filteredQueue.length})</option>
+                    <option value="selected">Selected file ({selectedDocument ? 1 : 0})</option>
                   </select>
                 </label>
                 <p>The approved-fields CSV includes only approved records in this selection.</p>

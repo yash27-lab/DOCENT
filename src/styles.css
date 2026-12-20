@@ -322,3 +322,17 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .preview-search .search-shell { max-width: 380px; }
 .text-preview mark { background: #f9e6a7; color: inherit; }
 .preview-coverage { margin: 0 0 5px; font-size: 0.81rem; color: var(--muted); }
+
+.history-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.history-list li { padding: 8px 0; border-bottom: 1px solid var(--edge); }
+.history-list li > div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.85rem; }
+.history-list time, .history-list small { color: var(--muted); font-size: 0.77rem; }
+.field-overview { display: flex; flex-wrap: wrap; gap: 7px 14px; padding: 7px 0; font-size: 0.79rem; color: var(--muted); }
+.field-filter { max-width: 250px; margin: 8px 0; }
+
+.match-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.match-navigation p { margin-right: auto; }
+.match-navigation .utility-button { padding: 5px 8px; font-size: 0.76rem; }
+.text-preview mark[data-current="true"] { background: #ebc058; color: #17242c; outline: 1px solid #996a18; }
+.copy-control { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.copy-control small { color: var(--muted); font-size: 0.74rem; }

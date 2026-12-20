@@ -532,3 +532,9 @@ export function buildTemplateExtraction(source: string): { extraction: Structure
     match
   };
 }
+
+export function checkManualFieldFormat(templateName: string | null, fieldKey: string, value: string): ExtractionFieldValidation {
+  if (!value.trim()) return "Not checked";
+  const field = documentTemplates.find(template => template.name === templateName)?.fields.find(rule => rule.key === fieldKey);
+  return field?.validator ? (field.validator(value) ? "Valid" : "Suspect") : "Not checked";
+}

@@ -2,15 +2,18 @@ import type { ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { maxReviewNotesLength } from "../../shared/limits";
 import { truncateText } from "../../shared/text";
 import { hasFingerprint } from "../../shared/field-review";
+import { activityFingerprint, appendReviewActivity } from "../../shared/review-activity";
 
 export function canApprove(document: WorkspaceDocument): boolean {
   return document.status !== "Error" && hasFingerprint(document) && !document.review.requiresReinspection;
 }
 
 export function changeReviewStatus(document: WorkspaceDocument, status: ReviewStatus, decidedAt: string): WorkspaceDocument {
-  if (document.review.requiresReinspection || document.review.status === status || (status === "Approved" && !canApprove(document))) return document;
+  if (!Number.isFinite(Date.parse(decidedAt)) || document.review.requiresReinspection || document.review.status === status || (status === "Approved" && !canApprove(document))) return document;
   const { recheckReason: _reason, ...previous } = document.review;
-  const review = { ...previous, status, reviewedAt: status === "Pending" ? null : decidedAt };
+  const review = appendReviewActivity({ ...previous, status, reviewedAt: status === "Pending" ? null : decidedAt }, {
+    kind: "decision", at: decidedAt, sourceSha256: activityFingerprint(document.sha256), from: document.review.status, to: status
+  });
   return { ...document, review };
 }
 

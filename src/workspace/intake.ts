@@ -87,3 +87,16 @@ export function planIntakePaths(paths: readonly string[], existingPaths: readonl
   }
   return plan;
 }
+
+export function describeIntakeOutcome(result: InspectionBatchResult<Pick<DocumentInspection,"status">>, plan?: IntakePlan): string[] {
+  const parts: string[] = [];
+  if (result.stopped) parts.push("Stopped after the current group.");
+  if (result.error) parts.push(`Inspection stopped: ${result.error}`);
+  const missing = Math.max(0, result.requested - result.documents.length);
+  if (missing) parts.push(`${missing} ${missing===1?"file was":"files were"} not returned.`);
+  const failed = result.documents.filter(item=>item.status==="Error").length;
+  if (failed) parts.push(`${failed} ${failed===1?"file needs":"files need"} attention.`);
+  if (plan?.unsupported) parts.push(`${plan.unsupported} unsupported ${plan.unsupported===1?"file":"files"} skipped.`);
+  if (plan?.overCapacity) parts.push(`${plan.overCapacity} ${plan.overCapacity===1?"file":"files"} skipped because the queue is full.`);
+  return parts;
+}

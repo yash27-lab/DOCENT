@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { countReviewFilters, matchingDocuments, nextReviewDocument, parseSearchTerms, previousReviewDocument, visibleDocuments } from "../src/workspace/query";
 import { invoiceFixture, workspaceDocument } from "./fixtures/workspace";
 import { setFieldCorrection } from "../shared/field-review";
+import { changeReviewStatus } from "../src/workspace/review";
 
 test("matches all search terms across the name, extracted text, and review notes", () => {
   const invoice = workspaceDocument("Invoice 2.pdf", {
@@ -96,4 +97,25 @@ test("previous review wraps backward and skips approved rows", () => {
   assert.equal(previousReviewDocument([first,checked,second],first.id),second);
   assert.equal(previousReviewDocument([first,checked,second],second.id),first);
   assert.equal(previousReviewDocument([first,checked,second],null),second);
+});
+
+test("recent review ordering includes field edits and keeps never-reviewed files last", () => {
+  const older = changeReviewStatus(workspaceDocument("older.pdf"),"Approved","2026-12-20T00:00:00Z");
+  const newer = setFieldCorrection(invoiceFixture("newer.pdf"),"total","77","2026-12-20T00:01:00Z");
+  const waiting = workspaceDocument("waiting.pdf");
+  assert.deepEqual(visibleDocuments([older,waiting,newer],"","All","reviewActivity"),[newer,older,waiting]);
+});
+
+test("format-warning filtering focuses on the reviewer-selected values", () => {
+  const original = invoiceFixture("warning.pdf");
+  const warning = {...original,extraction:{...original.extraction,fields:[{key:"amountDue",label:"Amount due",value:"4.567",status:"Extracted" as const,validation:"Suspect" as const,confidence:40}]}};
+  const corrected = setFieldCorrection({...warning,id:"corrected",path:"/fixtures/corrected.pdf"},"amountDue","45.00","2026-12-20T00:00:00Z");
+  assert.deepEqual(visibleDocuments([warning,corrected],"","All","added","Format warnings"),[warning]);
+});
+
+test("missing-field filtering does not confuse a deliberately cleared manual value with missing extraction", () => {
+  const source = invoiceFixture("missing.pdf");
+  const completed = setFieldCorrection({...source,id:"completed",path:"/fixtures/completed.pdf"},"due_date","2026-12-21","2026-12-20T00:00:00Z");
+  const blank = setFieldCorrection(completed,"total","","2026-12-20T00:01:00Z");
+  assert.deepEqual(visibleDocuments([source,blank],"","All","added","Missing fields"),[source]);
 });

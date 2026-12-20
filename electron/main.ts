@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell, type WebContents } from "electron";
 import path from "node:path";
 import { PDFParse } from "pdf-parse";
 import { inspectionBatchSize, maxFingerprintBytes, maxImageOcrBytes, maxPdfParseBytes, maxWorkspaceBytes, maxWorkspaceDocuments, previewCharacters } from "../shared/limits";
@@ -7,6 +7,7 @@ import { sanitizeWorkspaceState } from "./workspace-codec";
 import { protectedExportPaths, writeExportSafely } from "./export-target";
 import { readApprovedSources, verifyApprovedSources } from "./source-verification";
 import { createWorkspaceStore } from "./workspace-store";
+import { clipboardText } from "./clipboard-text";
 import { runInspectionBatch, inspectionProgressSink } from "./inspection-batch";
 import { getTextPageLimit, selectPdfPreview } from "./inspection-text";
 import { hasReadableText, normalizeDocumentText, truncateText } from "../shared/text";
@@ -407,9 +408,9 @@ async function createWindow() {
   closingWindow.webContents.on("will-prevent-unload", (event) => {
     const choice = dialog.showMessageBoxSync(closingWindow, {
       type: "warning",
-      title: "Unsaved changes",
-      message: "DOCENT has unsaved changes.",
-      detail: "Keep the app open to finish saving or try again. Closing without saving can discard recent edits.",
+      title: "Unfinished work",
+      message: "DOCENT has unfinished work.",
+      detail: "Keep the app open to finish inspections or exports and save recent edits. Closing can discard unfinished results.",
       buttons: ["Keep open", "Close without saving"],
       defaultId: 0,
       cancelId: 0
@@ -480,6 +481,14 @@ ipcMain.handle("app:open-external", async (_event, url: string) => {
   return true;
 });
 
+ipcMain.handle("app:copy-text", (event, input: unknown) => {
+  if (!BrowserWindow.fromWebContents(event.sender)) return false;
+  const value = clipboardText(input);
+  if (value === null) return false;
+  clipboard.writeText(value);
+  return true;
+});
+
 ipcMain.handle("documents:pick-paths", async (event) => {
   const targetWindow = BrowserWindow.fromWebContents(event.sender);
   if (!targetWindow) {
@@ -533,9 +542,11 @@ ipcMain.handle("documents:export-report", async (event, report: InspectionReport
   if (Buffer.byteLength(contents, "utf8") > maxWorkspaceBytes) return { saved: false, error: "The report exceeds the local export limit." };
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const scope = report.context?.scope;
+  const scopeSuffix = scope === "selected" ? "-selected" : scope === "shown" ? "-filtered" : "";
   const result = await dialog.showSaveDialog(targetWindow, {
     title: "Export inspection report",
-    defaultPath: path.join(app.getPath("documents"), `docent-inspection-report-${timestamp}.json`),
+    defaultPath: path.join(app.getPath("documents"), `docent-inspection-report${scopeSuffix}-${timestamp}.json`),
     filters: [{ name: "JSON", extensions: ["json"] }]
   });
   if (result.canceled || !result.filePath) return { saved: false };

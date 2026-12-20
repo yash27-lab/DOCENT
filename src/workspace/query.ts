@@ -1,5 +1,6 @@
 import type { WorkspaceDocument } from "../../shared/contracts";
-import { activeCorrections } from "../../shared/field-review";
+import { activeCorrections, fieldWarningCount, missingFieldCount } from "../../shared/field-review";
+import { lastReviewActivityAt } from "../../shared/review-activity";
 
 import { isAwaitingReview, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
 export { attentionFilterOptions, reviewFilterOptions, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
@@ -12,6 +13,8 @@ export function matchesAttention(document: WorkspaceDocument, filter: AttentionF
   if (filter === "Restricted") return document.analysis.sensitivity === "Restricted";
   if (filter === "Duplicates") return countFingerprint(document, fingerprints) > 1;
   if (filter === "Edited fields") return activeCorrections(document).length > 0;
+  if (filter === "Format warnings") return fieldWarningCount(document) > 0;
+  if (filter === "Missing fields") return missingFieldCount(document) > 0;
   return true;
 }
 
@@ -97,10 +100,13 @@ export function reviewDocuments(
   if (sort === "name") items.sort((left, right) => fileNameOrder.compare(left.name, right.name));
   if (sort === "size") items.sort((left, right) => right.fileSizeBytes - left.fileSizeBytes);
   if (sort === "pages") items.sort((left, right) => (right.pageCount ?? -1) - (left.pageCount ?? -1));
-  if (sort === "modified") items.sort((left,right) => {
-    const a = Date.parse(left.modifiedAt), b = Date.parse(right.modifiedAt);
-    const timeA = Number.isFinite(a) ? a : -Infinity, timeB = Number.isFinite(b) ? b : -Infinity;
-    return timeA === timeB ? 0 : timeA > timeB ? -1 : 1;
+  if (sort === "modified" || sort === "reviewActivity") items.sort((left,right) => {
+    const timestamp = (item: WorkspaceDocument) => {
+      const parsed = Date.parse(sort === "modified" ? item.modifiedAt : lastReviewActivityAt(item.review) ?? "");
+      return Number.isFinite(parsed) ? parsed : -Infinity;
+    };
+    const a = timestamp(left), b = timestamp(right);
+    return a === b ? 0 : a > b ? -1 : 1;
   });
   return items;
 }

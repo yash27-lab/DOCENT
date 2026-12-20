@@ -1,14 +1,17 @@
 import { useRef, useState } from "react";
 import { TextPreviewPane } from "./TextPreviewPane";
+import { ReviewHistory } from "./ReviewHistory";
+import { CopyControl } from "./CopyControl";
 import { hasReadableText } from "../../shared/text";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewStatuses } from "../../shared/review-options";
 import { canApprove } from "./review";
+import { fieldWarningCount, hasFingerprint } from "../../shared/field-review";
 import { maxReviewNotesLength } from "../../shared/limits";
 import { FieldReview } from "./FieldReview";
 import { canOpenSourceExtension } from "../../shared/document-types";
 
-const panes = ["Review", "Extracted text", "File details"] as const;
+const panes = ["Review", "Extracted text", "History", "File details"] as const;
 type Pane = (typeof panes)[number];
 
 type DetailProps = {
@@ -76,9 +79,12 @@ function FileFacts({ document, duplicateCount }: { document: WorkspaceDocument; 
       <section className="review-section">
         <h4>File</h4>
         <Facts values={[
-          ["Path", document.path], ["Modified", localDate(document.modifiedAt)], ["SHA-256", document.sha256],
+          ["Path", document.path], ["Modified", localDate(document.modifiedAt)], ["Inspected SHA-256", document.sha256],
           ["Pages", document.pageCount], ["Parser", document.parser], ["Duplicate files", Math.max(0, duplicateCount - 1)]
         ]} />
+        {hasFingerprint(document) && <div className="field-actions">
+          <CopyControl value={document.sha256} label="Copy fingerprint" accessibleLabel="Copy inspected SHA-256 fingerprint" />
+        </div>}
       </section>
       <section className="review-section">
         <h4>Metadata</h4>
@@ -118,7 +124,9 @@ const recheckMessages: Record<ReviewReason, string> = {
 
 export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraftChange, onReviewStatus, onNotes, onCorrection, onInspect, onOpenSource, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
+  const [previewQuery,setPreviewQuery] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmApproval, setConfirmApproval] = useState(false);
   const removeButton = useRef<HTMLButtonElement>(null);
   if (!document) {
     return (
@@ -129,6 +137,15 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
     );
   }
 
+  const warnings = fieldWarningCount(document);
+  function requestDecision(status: ReviewStatus) {
+    if (status === "Approved" && document!.review.status !== "Approved" && warnings > 0) {
+      setConfirmApproval(true);
+    } else {
+      setConfirmApproval(false);
+      onReviewStatus(status);
+    }
+  }
   return (
     <article className="panel detail-panel" aria-labelledby="detail-title">
       <header className="detail-header">
@@ -170,14 +187,14 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
           <section className="review-section">
             <div className="review-section-heading">
               <h4>Review decision</h4>
-              <button className="utility-button" type="button" disabled={busy || draftOpen} onClick={onInspect}>Inspect this file again</button>
+              <button className="utility-button" type="button" disabled={busy || draftOpen} onClick={() => {setConfirmApproval(false); onInspect();}}>Inspect this file again</button>
             </div>
             {document.note && <p>{document.note}</p>}
             {document.review.recheckReason && <p className="review-reason">{recheckMessages[document.review.recheckReason]}</p>}
             <div className="review-grid">
               <label className="review-field">
                 <span>Status</span>
-                <select value={document.review.status} disabled={busy || draftOpen || document.review.requiresReinspection} onChange={(event) => onReviewStatus(event.target.value as ReviewStatus)}>
+                <select value={document.review.status} disabled={busy || draftOpen || document.review.requiresReinspection} onChange={(event) => requestDecision(event.target.value as ReviewStatus)}>
                   {reviewStatuses.map((status) => (
                     <option key={status} disabled={status === "Approved" && !canApprove(document)}>{status}</option>
                   ))}
@@ -188,6 +205,18 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
                 <strong>{localDate(document.review.reviewedAt)}</strong>
               </div>
             </div>
+            {confirmApproval && warnings > 0 && (
+              <div className="review-reason">
+                <p>{warnings} chosen {warnings === 1 ? "field has" : "fields have"} format warnings. Compare the values with the original before approving.</p>
+                <div className="field-actions">
+                  <button className="utility-button" type="button" onClick={()=>setConfirmApproval(false)}>Cancel approval</button>
+                  <button className="utility-button" type="button" disabled={busy || draftOpen || !canApprove(document)} onClick={()=>{
+                    setConfirmApproval(false);
+                    onReviewStatus("Approved");
+                  }}>Approve with warnings</button>
+                </div>
+              </div>
+            )}
             <label className="review-notes">
               <span>Review notes</span>
               <textarea rows={3} maxLength={maxReviewNotesLength} disabled={busy || draftOpen} value={document.review.notes}
@@ -203,12 +232,17 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
             ]} />
           </section>
           <IdentifierFindings document={document} />
-          <FieldReview document={document} busy={busy} onCorrection={onCorrection} onDraftChange={onDraftChange} />
+          <FieldReview document={document} busy={busy} onCorrection={onCorrection} onDraftChange={open=>{ if(open)setConfirmApproval(false);onDraftChange(open); }}
+            onFindSource={value=>{setPreviewQuery(value);setPane("Extracted text");}} />
         </div>
       )}
 
       {pane === "Extracted text" && (
-        <div className="detail-body"><TextPreviewPane document={document} /></div>
+        <div className="detail-body"><TextPreviewPane document={document} initialQuery={previewQuery} /></div>
+      )}
+
+      {pane === "History" && (
+        <div className="detail-body"><ReviewHistory document={document} /></div>
       )}
 
       {pane === "File details" && (

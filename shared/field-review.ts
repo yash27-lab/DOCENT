@@ -1,6 +1,8 @@
 import type { FieldCorrection, ReviewedFieldValue, WorkspaceDocument } from "./contracts";
 import { maxCorrectionLength } from "./limits";
 import { truncateText } from "./text";
+import { activityFingerprint, appendReviewActivity } from "./review-activity";
+import { checkManualFieldFormat } from "../electron/extraction-templates";
 
 export function hasFingerprint(document: Pick<WorkspaceDocument, "sha256">): boolean {
   return /^[a-f0-9]{64}$/i.test(document.sha256);
@@ -50,7 +52,10 @@ export function setFieldCorrection(
   }
   return {
     ...document,
-    review: { ...document.review, status: "Needs review", reviewedAt: null, recheckReason: "Fields edited", corrections: next }
+    review: appendReviewActivity({ ...document.review, status: "Needs review", reviewedAt: null, recheckReason: "Fields edited", corrections: next }, {
+      kind:"field", at:correctedAt, sourceSha256:activityFingerprint(document.sha256), fieldKey,
+      action:nextValue === field.value ? "restored" : "edited"
+    })
   };
 }
 
@@ -63,8 +68,36 @@ export function projectFieldValues(document: WorkspaceDocument): ReviewedFieldVa
       fieldKey: field.key, label: field.label, sourceValue: field.value, sourceStatus: field.status,
       sourceValidation: field.validation, value: correction?.value ?? field.value,
       valueSource: correction ? "Manual" : found ? "Extracted" : "Not found",
-      valueValidation: correction || !found ? "Not checked" : field.validation,
+      valueValidation: correction ? checkManualFieldFormat(document.extraction.template, field.key, correction.value) : !found ? "Not checked" : field.validation,
       correctedAt: correction?.correctedAt ?? null
     };
   });
+}
+
+export function fieldWarningCount(document: WorkspaceDocument): number {
+  return projectFieldValues(document).filter(field=>field.valueValidation === "Suspect").length;
+}
+
+export function missingFieldCount(document: WorkspaceDocument): number {
+  return projectFieldValues(document).filter(field=>field.valueSource === "Not found").length;
+}
+
+export function fieldReviewSummary(document: WorkspaceDocument) {
+  const counts = { source: 0, manual: 0, missing: 0, warnings: 0 };
+  for (const field of projectFieldValues(document)) {
+    if (field.valueSource === "Extracted") counts.source++;
+    else if (field.valueSource === "Manual") counts.manual++;
+    else counts.missing++;
+    if (field.valueValidation === "Suspect") counts.warnings++;
+  }
+  return counts;
+}
+
+export type FieldReviewFilter = "all" | "attention" | "edited";
+
+export function fieldKeysForReview(document: WorkspaceDocument, filter: FieldReviewFilter): Set<string> {
+  return new Set(projectFieldValues(document).filter(field =>
+    filter === "all" || (filter === "edited" ? field.valueSource === "Manual"
+      : field.valueSource === "Not found" || field.valueValidation === "Suspect")
+  ).map(field => field.fieldKey));
 }
