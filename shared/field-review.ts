@@ -92,3 +92,12 @@ export function fieldReviewSummary(document: WorkspaceDocument) {
   }
   return counts;
 }
+
+export type FieldReviewFilter = "all" | "attention" | "edited";
+
+export function fieldKeysForReview(document: WorkspaceDocument, filter: FieldReviewFilter): Set<string> {
+  return new Set(projectFieldValues(document).filter(field =>
+    filter === "all" || (filter === "edited" ? field.valueSource === "Manual"
+      : field.valueSource === "Not found" || field.valueValidation === "Suspect")
+  ).map(field => field.fieldKey));
+}

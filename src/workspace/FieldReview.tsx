@@ -1,7 +1,7 @@
 import { useState, useId, useRef } from "react";
 import type { FieldCorrection, WorkspaceDocument } from "../../shared/contracts";
 import { checkManualFieldFormat, type ExtractionField } from "../../electron/extraction-templates";
-import { activeCorrections, canEditFields, fieldReviewSummary } from "../../shared/field-review";
+import { activeCorrections, canEditFields, fieldReviewSummary, fieldKeysForReview, type FieldReviewFilter } from "../../shared/field-review";
 import { maxCorrectionLength } from "../../shared/limits";
 
 interface FieldRowProps {
@@ -86,10 +86,13 @@ export function FieldReview({ document, busy, onCorrection, onDraftChange }: {
   onDraftChange: (open: boolean) => void;
 }) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [filter,setFilter] = useState<FieldReviewFilter>("all");
   const { extraction } = document;
   const corrections = new Map(activeCorrections(document).map((item) => [item.fieldKey, item]));
   const canEdit = canEditFields(document) && !busy;
   const counts = fieldReviewSummary(document);
+  const visibleKeys = fieldKeysForReview(document,filter);
+  const shownFields = extraction.fields.filter(field=>visibleKeys.has(field.key));
   return (
     <section className="review-section">
       <h4>Extracted fields</h4>
@@ -102,8 +105,18 @@ export function FieldReview({ document, busy, onCorrection, onDraftChange }: {
             {counts.warnings > 0 && <span className="warning-text">{counts.warnings} format {counts.warnings===1?"warning":"warnings"}</span>}
           </div>
           <p>Edits are saved separately. Known format rules check entered values, not their accuracy. Identifier scanning covers extracted text only.</p>
+          <label className="sort-shell field-filter">
+            <span className="search-label">Show fields</span>
+            <select className="sort-select" value={filter} disabled={editingKey !== null}
+              onChange={event=>setFilter(event.target.value as FieldReviewFilter)}>
+              <option value="all">All fields</option>
+              <option value="attention">Missing or format warnings</option>
+              <option value="edited">Edited fields</option>
+            </select>
+          </label>
+          {!shownFields.length && <p>No fields match this selection.</p>}
           <dl className="field-list">
-            {extraction.fields.map((field) => (
+            {shownFields.map((field) => (
               <FieldRow key={JSON.stringify([document.sha256, extraction.template, field.key, field.value, field.status])}
                 field={field} templateName={extraction.template} correction={corrections.get(field.key)} canEdit={canEdit && (editingKey === null || editingKey === field.key)}
                 onEditingChange={(open) => {

@@ -328,3 +328,4 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .history-list li > div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.85rem; }
 .history-list time, .history-list small { color: var(--muted); font-size: 0.77rem; }
 .field-overview { display: flex; flex-wrap: wrap; gap: 7px 14px; padding: 7px 0; font-size: 0.79rem; color: var(--muted); }
+.field-filter { max-width: 250px; margin: 8px 0; }
