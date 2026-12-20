@@ -105,3 +105,10 @@ test("recent review ordering includes field edits and keeps never-reviewed files
   const waiting = workspaceDocument("waiting.pdf");
   assert.deepEqual(visibleDocuments([older,waiting,newer],"","All","reviewActivity"),[newer,older,waiting]);
 });
+
+test("format-warning filtering focuses on the reviewer-selected values", () => {
+  const original = invoiceFixture("warning.pdf");
+  const warning = {...original,extraction:{...original.extraction,fields:[{key:"amountDue",label:"Amount due",value:"4.567",status:"Extracted" as const,validation:"Suspect" as const,confidence:40}]}};
+  const corrected = setFieldCorrection({...warning,id:"corrected",path:"/fixtures/corrected.pdf"},"amountDue","45.00","2026-12-20T00:00:00Z");
+  assert.deepEqual(visibleDocuments([warning,corrected],"","All","added","Format warnings"),[warning]);
+});

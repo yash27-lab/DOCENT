@@ -3,7 +3,7 @@ import { revealDelta } from "./navigation";
 import type { WorkspaceDocument } from "../../shared/contracts";
 import { attentionFilterOptions, reviewFilterOptions, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "./query";
 import { countFingerprint } from "./summary";
-import { activeCorrections } from "../../shared/field-review";
+import { activeCorrections, fieldWarningCount } from "../../shared/field-review";
 import { inspectionWarnings } from "./inspection-state";
 
 interface QueueFiltersProps {
@@ -124,8 +124,10 @@ export function QueueList({ documents, queueSize, selectedId, fingerprints, onSe
         const selected = document.id === selectedId;
         const canTab = selected || (selectedId === null && index === 0);
         const correctionCount = activeCorrections(document).length;
+        const warnings = fieldWarningCount(document);
         const flags = [
           ...inspectionWarnings(document),
+          warnings ? `${warnings} format ${warnings === 1 ? "warning" : "warnings"}` : null,
           document.analysis.sensitivity === "Restricted" ? "Restricted" : null,
           document.pii.riskLevel === "High" ? "High identifier risk" : null,
           countFingerprint(document, fingerprints) > 1 ? "Duplicate" : null

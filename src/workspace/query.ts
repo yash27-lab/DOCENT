@@ -1,5 +1,5 @@
 import type { WorkspaceDocument } from "../../shared/contracts";
-import { activeCorrections } from "../../shared/field-review";
+import { activeCorrections, fieldWarningCount } from "../../shared/field-review";
 import { lastReviewActivityAt } from "../../shared/review-activity";
 
 import { isAwaitingReview, type AttentionFilter, type QueueSortOrder, type ReviewFilter } from "../../shared/review-options";
@@ -13,6 +13,7 @@ export function matchesAttention(document: WorkspaceDocument, filter: AttentionF
   if (filter === "Restricted") return document.analysis.sensitivity === "Restricted";
   if (filter === "Duplicates") return countFingerprint(document, fingerprints) > 1;
   if (filter === "Edited fields") return activeCorrections(document).length > 0;
+  if (filter === "Format warnings") return fieldWarningCount(document) > 0;
   return true;
 }
 
