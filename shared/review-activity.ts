@@ -1,6 +1,7 @@
 import type { ReviewActivity, ReviewReason, ReviewRecord, ReviewStatus } from "./contracts";
 import { maxReviewActivityEntries } from "./limits";
 import { reviewStatuses } from "./review-options";
+import { countOr } from "./counts";
 
 const reasons = new Set<ReviewReason | "Source rechecked">(["Fields edited", "File changed", "Inspection failed", "Extraction changed", "Source check failed", "Source rechecked"]);
 
@@ -40,5 +41,7 @@ export function restoreActivity(value: unknown): ReviewActivity[] {
 export function appendReviewActivity(review: ReviewRecord, next: ReviewActivity): ReviewRecord {
   const decoded = decodeActivity(next);
   if (!decoded) return review;
-  return { ...review, activity: [...(review.activity ?? []), decoded].slice(-maxReviewActivityEntries) };
+  const entries = [...(review.activity ?? []), decoded];
+  const omitted = Math.min(Number.MAX_SAFE_INTEGER, countOr(review.activityOmitted) + Math.max(0, entries.length - maxReviewActivityEntries));
+  return { ...review, activity: entries.slice(-maxReviewActivityEntries), ...(omitted ? {activityOmitted:omitted} : {}) };
 }

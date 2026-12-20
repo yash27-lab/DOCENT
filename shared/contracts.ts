@@ -29,6 +29,7 @@ export type ReviewRecord = {
   recheckReason?: ReviewReason;
   requiresReinspection?: boolean;
   activity?: ReviewActivity[];
+  activityOmitted?: number;
 };
 
 export type DocumentInspection = {
