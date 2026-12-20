@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeCorrections, fieldWarningCount, projectFieldValues, setFieldCorrection } from "../shared/field-review";
+import { activeCorrections, fieldReviewSummary, fieldWarningCount, projectFieldValues, setFieldCorrection } from "../shared/field-review";
 import { invoiceFixture } from "./fixtures/workspace";
 
 const now = "2026-12-17T04:40:00.000Z";
@@ -74,4 +74,9 @@ test("format warnings follow the chosen value rather than an already corrected s
   assert.equal(fieldWarningCount(source),1);
   assert.equal(fieldWarningCount(setFieldCorrection(source,"amountDue","45.00","2026-12-20T00:00:00Z")),0);
   assert.equal(fieldWarningCount(setFieldCorrection(source,"amountDue","45.999","2026-12-20T00:00:00Z")),1);
+});
+
+test("field review totals distinguish chosen edited values from missing fields", () => {
+  const doc = setFieldCorrection(invoiceFixture(),"total","","2026-12-20T00:00:00Z");
+  assert.deepEqual(fieldReviewSummary(doc),{source:1,manual:1,missing:1,warnings:0});
 });

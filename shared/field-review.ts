@@ -81,3 +81,14 @@ export function fieldWarningCount(document: WorkspaceDocument): number {
 export function missingFieldCount(document: WorkspaceDocument): number {
   return projectFieldValues(document).filter(field=>field.valueSource === "Not found").length;
 }
+
+export function fieldReviewSummary(document: WorkspaceDocument) {
+  const counts = { source: 0, manual: 0, missing: 0, warnings: 0 };
+  for (const field of projectFieldValues(document)) {
+    if (field.valueSource === "Extracted") counts.source++;
+    else if (field.valueSource === "Manual") counts.manual++;
+    else counts.missing++;
+    if (field.valueValidation === "Suspect") counts.warnings++;
+  }
+  return counts;
+}

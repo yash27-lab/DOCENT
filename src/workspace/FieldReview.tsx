@@ -1,7 +1,7 @@
 import { useState, useId, useRef } from "react";
 import type { FieldCorrection, WorkspaceDocument } from "../../shared/contracts";
 import { checkManualFieldFormat, type ExtractionField } from "../../electron/extraction-templates";
-import { activeCorrections, canEditFields } from "../../shared/field-review";
+import { activeCorrections, canEditFields, fieldReviewSummary } from "../../shared/field-review";
 import { maxCorrectionLength } from "../../shared/limits";
 
 interface FieldRowProps {
@@ -89,12 +89,18 @@ export function FieldReview({ document, busy, onCorrection, onDraftChange }: {
   const { extraction } = document;
   const corrections = new Map(activeCorrections(document).map((item) => [item.fieldKey, item]));
   const canEdit = canEditFields(document) && !busy;
+  const counts = fieldReviewSummary(document);
   return (
     <section className="review-section">
-      <h4>Extracted fields{corrections.size > 0 ? ` · ${corrections.size} edited` : ""}</h4>
+      <h4>Extracted fields</h4>
       {!extraction.fields.length ? <p>No form fields were extracted.</p> : (
         <>
           {extraction.template && <p>{extraction.template} · Compare values with the original file.</p>}
+          <div className="field-overview" aria-label="Field review totals">
+            <span>{counts.source} from file</span><span>{counts.manual} edited</span>
+            <span>{counts.missing} not found</span>
+            {counts.warnings > 0 && <span className="warning-text">{counts.warnings} format {counts.warnings===1?"warning":"warnings"}</span>}
+          </div>
           <p>Edits are saved separately. Known format rules check entered values, not their accuracy. Identifier scanning covers extracted text only.</p>
           <dl className="field-list">
             {extraction.fields.map((field) => (
