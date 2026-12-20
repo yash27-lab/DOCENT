@@ -3,6 +3,7 @@ import type { FieldCorrection, WorkspaceDocument } from "../../shared/contracts"
 import { checkManualFieldFormat, type ExtractionField } from "../../electron/extraction-templates";
 import { activeCorrections, canEditFields, fieldReviewSummary, fieldKeysForReview, type FieldReviewFilter } from "../../shared/field-review";
 import { maxCorrectionLength } from "../../shared/limits";
+import { sourcePreviewQuery } from "./preview-search";
 
 interface FieldRowProps {
   field: ExtractionField;
@@ -11,9 +12,10 @@ interface FieldRowProps {
   canEdit: boolean;
   onCorrection: (value: string | null) => void;
   onEditingChange: (open: boolean) => void;
+  onFindSource?: () => void;
 }
 
-function FieldRow({ field, templateName, correction, canEdit, onCorrection, onEditingChange }: FieldRowProps) {
+function FieldRow({ field, templateName, correction, canEdit, onCorrection, onEditingChange, onFindSource }: FieldRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const editorId = useId();
@@ -49,6 +51,7 @@ function FieldRow({ field, templateName, correction, canEdit, onCorrection, onEd
               ref={editButton} aria-label={`Edit ${field.label}`} onClick={() => { setDraft(currentValue); setEditing(true); onEditingChange(true); }}>
               Edit
             </button>
+            {onFindSource && <button className="utility-button" type="button" onClick={onFindSource}>Find in preview</button>}
             {correction && (
               <button className="utility-button" type="button" disabled={!canEdit}
                 aria-label={`Restore extracted ${field.label}`} onClick={() => onCorrection(null)}>Use extracted value</button>
@@ -79,11 +82,12 @@ function FieldRow({ field, templateName, correction, canEdit, onCorrection, onEd
   );
 }
 
-export function FieldReview({ document, busy, onCorrection, onDraftChange }: {
+export function FieldReview({ document, busy, onCorrection, onDraftChange, onFindSource }: {
   document: WorkspaceDocument;
   busy: boolean;
   onCorrection: (fieldKey: string, value: string | null) => void;
   onDraftChange: (open: boolean) => void;
+  onFindSource: (value: string) => void;
 }) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [filter,setFilter] = useState<FieldReviewFilter>("all");
@@ -123,6 +127,7 @@ export function FieldReview({ document, busy, onCorrection, onDraftChange }: {
                   setEditingKey(open ? field.key : null);
                   onDraftChange(open);
                 }}
+                onFindSource={editingKey === null && !busy && sourcePreviewQuery(document,field.value) ? () => onFindSource(field.value) : undefined}
                 onCorrection={(value) => onCorrection(field.key, value)} />
             ))}
           </dl>

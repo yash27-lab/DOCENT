@@ -120,6 +120,7 @@ const recheckMessages: Record<ReviewReason, string> = {
 
 export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraftChange, onReviewStatus, onNotes, onCorrection, onInspect, onOpenSource, onReveal, onRemove }: DetailProps) {
   const [pane, setPane] = useState<Pane>("Review");
+  const [previewQuery,setPreviewQuery] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmApproval, setConfirmApproval] = useState(false);
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -227,12 +228,13 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
             ]} />
           </section>
           <IdentifierFindings document={document} />
-          <FieldReview document={document} busy={busy} onCorrection={onCorrection} onDraftChange={open=>{ if(open)setConfirmApproval(false);onDraftChange(open); }} />
+          <FieldReview document={document} busy={busy} onCorrection={onCorrection} onDraftChange={open=>{ if(open)setConfirmApproval(false);onDraftChange(open); }}
+            onFindSource={value=>{setPreviewQuery(value);setPane("Extracted text");}} />
         </div>
       )}
 
       {pane === "Extracted text" && (
-        <div className="detail-body"><TextPreviewPane document={document} /></div>
+        <div className="detail-body"><TextPreviewPane document={document} initialQuery={previewQuery} /></div>
       )}
 
       {pane === "History" && (

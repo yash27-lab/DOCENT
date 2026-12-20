@@ -27,8 +27,8 @@ function PreviewBlock({ label, text, parts, count, searching, coverage }: {
   );
 }
 
-export function TextPreviewPane({document}: {document: WorkspaceDocument}) {
-  const [query,setQuery] = useState("");
+export function TextPreviewPane({document, initialQuery = ""}: {document: WorkspaceDocument; initialQuery?: string}) {
+  const [query,setQuery] = useState(initialQuery);
   const preview = document.previewText.trim();
   const ocr = document.ocr.textPreview.trim();
   const separateOcr = Boolean(ocr && ocr !== preview);
@@ -44,7 +44,7 @@ export function TextPreviewPane({document}: {document: WorkspaceDocument}) {
         {(preview || separateOcr) && <div className="preview-search">
           <label className="search-shell">
             <span className="search-label">Find in previews</span>
-            <input className="search-input preview-search-input" type="search" maxLength={120} value={query}
+            <input className="search-input preview-search-input" type="search" maxLength={200} value={query}
               onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{
                 if (event.key==="Escape" && query) {event.preventDefault();setQuery("");}
               }} />

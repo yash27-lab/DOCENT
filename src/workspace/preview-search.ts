@@ -1,3 +1,5 @@
+import type { WorkspaceDocument } from "../../shared/contracts";
+
 export interface PreviewPart { text: string; matched: boolean }
 
 export function highlightPreview(text: string, query: string): { parts: PreviewPart[]; count: number } {
@@ -17,4 +19,10 @@ export function highlightPreview(text: string, query: string): { parts: PreviewP
   }
   if (cursor < text.length) parts.push({text:text.slice(cursor),matched:false});
   return { parts, count };
+}
+
+export function sourcePreviewQuery(document: WorkspaceDocument, sourceValue: string): string | null {
+  const query = sourceValue.trim();
+  if (!query) return null;
+  return highlightPreview(document.previewText,query).count || highlightPreview(document.ocr.textPreview,query).count ? query : null;
 }
