@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { TextPreviewPane } from "./TextPreviewPane";
+import { ReviewHistory } from "./ReviewHistory";
 import { hasReadableText } from "../../shared/text";
 import type { ReviewReason, ReviewStatus, WorkspaceDocument } from "../../shared/contracts";
 import { reviewStatuses } from "../../shared/review-options";
@@ -8,7 +9,7 @@ import { maxReviewNotesLength } from "../../shared/limits";
 import { FieldReview } from "./FieldReview";
 import { canOpenSourceExtension } from "../../shared/document-types";
 
-const panes = ["Review", "Extracted text", "File details"] as const;
+const panes = ["Review", "Extracted text", "History", "File details"] as const;
 type Pane = (typeof panes)[number];
 
 type DetailProps = {
@@ -209,6 +210,10 @@ export function DocumentPane({ document, duplicateCount, busy, draftOpen, onDraf
 
       {pane === "Extracted text" && (
         <div className="detail-body"><TextPreviewPane document={document} /></div>
+      )}
+
+      {pane === "History" && (
+        <div className="detail-body"><ReviewHistory document={document} /></div>
       )}
 
       {pane === "File details" && (

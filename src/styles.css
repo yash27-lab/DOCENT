@@ -322,3 +322,8 @@ dd { margin: 4px 0 0; font-weight: 600; }
 .preview-search .search-shell { max-width: 380px; }
 .text-preview mark { background: #f9e6a7; color: inherit; }
 .preview-coverage { margin: 0 0 5px; font-size: 0.81rem; color: var(--muted); }
+
+.history-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.history-list li { padding: 8px 0; border-bottom: 1px solid var(--edge); }
+.history-list li > div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.85rem; }
+.history-list time, .history-list small { color: var(--muted); font-size: 0.77rem; }

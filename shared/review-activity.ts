@@ -45,3 +45,12 @@ export function appendReviewActivity(review: ReviewRecord, next: ReviewActivity)
   const omitted = Math.min(Number.MAX_SAFE_INTEGER, countOr(review.activityOmitted) + Math.max(0, entries.length - maxReviewActivityEntries));
   return { ...review, activity: entries.slice(-maxReviewActivityEntries), ...(omitted ? {activityOmitted:omitted} : {}) };
 }
+
+export function activityLabel(event: ReviewActivity, labels: ReadonlyMap<string,string> = new Map()): string {
+  if (event.kind === "decision") return `${event.from} → ${event.to}`;
+  if (event.kind === "field") {
+    const label = labels.get(event.fieldKey) ?? event.fieldKey.replace(/([a-z])([A-Z])/g,"$1 $2");
+    return `${event.action === "restored" ? "Restored extracted value for" : "Edited"} ${label}`;
+  }
+  return event.reason === "Source rechecked" ? "Source checked again" : event.reason;
+}
