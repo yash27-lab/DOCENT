@@ -121,6 +121,8 @@ export type InspectionReport = {
     correctedFields?: number;
     documentsWithFormatWarnings?: number;
     formatWarnings?: number;
+    documentsWithMissingFields?: number;
+    missingFields?: number;
     documentsWithHistory?: number;
     retainedReviewEvents?: number;
     omittedReviewEvents?: number;

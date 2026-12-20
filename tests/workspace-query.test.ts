@@ -112,3 +112,10 @@ test("format-warning filtering focuses on the reviewer-selected values", () => {
   const corrected = setFieldCorrection({...warning,id:"corrected",path:"/fixtures/corrected.pdf"},"amountDue","45.00","2026-12-20T00:00:00Z");
   assert.deepEqual(visibleDocuments([warning,corrected],"","All","added","Format warnings"),[warning]);
 });
+
+test("missing-field filtering does not confuse a deliberately cleared manual value with missing extraction", () => {
+  const source = invoiceFixture("missing.pdf");
+  const completed = setFieldCorrection({...source,id:"completed",path:"/fixtures/completed.pdf"},"due_date","2026-12-21","2026-12-20T00:00:00Z");
+  const blank = setFieldCorrection(completed,"total","","2026-12-20T00:01:00Z");
+  assert.deepEqual(visibleDocuments([source,blank],"","All","added","Missing fields"),[source]);
+});
