@@ -1,6 +1,7 @@
 import type { FieldCorrection, ReviewedFieldValue, WorkspaceDocument } from "./contracts";
 import { maxCorrectionLength } from "./limits";
 import { truncateText } from "./text";
+import { activityFingerprint, appendReviewActivity } from "./review-activity";
 
 export function hasFingerprint(document: Pick<WorkspaceDocument, "sha256">): boolean {
   return /^[a-f0-9]{64}$/i.test(document.sha256);
@@ -50,7 +51,10 @@ export function setFieldCorrection(
   }
   return {
     ...document,
-    review: { ...document.review, status: "Needs review", reviewedAt: null, recheckReason: "Fields edited", corrections: next }
+    review: appendReviewActivity({ ...document.review, status: "Needs review", reviewedAt: null, recheckReason: "Fields edited", corrections: next }, {
+      kind:"field", at:correctedAt, sourceSha256:activityFingerprint(document.sha256), fieldKey,
+      action:nextValue === field.value ? "restored" : "edited"
+    })
   };
 }
 

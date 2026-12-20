@@ -47,3 +47,11 @@ test("manual edits reject invalid timestamps and do not split Unicode at the val
   const edited = setFieldCorrection(file,"total",prefix+"😀","2026-12-18T00:00:00Z");
   assert.equal(activeCorrections(edited)[0].value,prefix);
 });
+
+test("field activity distinguishes manual changes and restoring a source without saving historical field values", () => {
+  const original = invoiceFixture();
+  const edited = setFieldCorrection(original,"total","57.25","2026-12-20T00:00:00Z");
+  const restored = setFieldCorrection(edited,"total",null,"2026-12-20T00:01:00Z");
+  assert.deepEqual(restored.review.activity?.map(item=>item.kind==="field"?item.action:null),["edited","restored"]);
+  assert.ok(!JSON.stringify(restored.review.activity).includes("57.25"));
+});
